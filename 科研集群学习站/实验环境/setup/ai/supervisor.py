@@ -50,7 +50,7 @@ def reserve(user,wire):
     if user not in ('brain01','brain02','signal01','signal02'):return
     p=pwd.getpwnam(user)
     cmd=['/usr/bin/srun','--job-name=webui','-A',user[:-2],'--gres=gpu:1',
-        '--licenses=ollama:1','-N1','-n1','-c1','-t','4','--immediate=5',
+        '--licenses=ollama:1','-N1','-n1','-c1','-t','5','--immediate=5',
         '/usr/bin/python3','-I','-c','import os,sys;print(os.environ["SLURM_JOB_ID"],os.getpid(),flush=True);sys.stdin.buffer.read(1)']
     proc=sp.Popen(cmd,user=p.pw_uid,group=p.pw_gid,extra_groups=os.getgrouplist(user,p.pw_gid),
         env=dict(BASE,HOME=p.pw_dir,USER=user,LOGNAME=user),cwd='/tmp',stdin=sp.PIPE,
@@ -61,7 +61,7 @@ def reserve(user,wire):
         if len(data)!=2 or not verify(user,*data):return
         wire.sendall(('OK '+data[0]+'\n').encode())
         wire.settimeout(1)
-        until=time.monotonic()+215
+        until=time.monotonic()+280
         while proc.poll() is None and time.monotonic()<until:
             try:wire.recv(1);break
             except socket.timeout:continue

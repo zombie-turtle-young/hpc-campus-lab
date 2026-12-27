@@ -75,7 +75,9 @@ def dispatch(a):
         u=pwd.getpwnam(a[1])
         assert u.pw_uid>=1000 and u.pw_dir=='/home/'+a[1] and u.pw_uid!=TRAINEE.pw_uid
         env=dict(BASE,HOME=u.pw_dir,SHELL='/bin/bash',USER=u.pw_name,LOGNAME=u.pw_name)
-        r=do(['/usr/bin/setpriv','--reuid='+a[1],'--regid='+a[1],'--init-groups','--no-new-privs','/usr/bin/env','-C',u.pw_dir,'--']+a[2:],timeout=180,env=env)
+        # Leave non-inference commands at their previous time limit.
+        inference=(a[2]=='srun' and any(a[k:k+2]==['lab-ai','ask'] for k in range(3,len(a)-1)))
+        r=do(['/usr/bin/setpriv','--reuid='+a[1],'--regid='+a[1],'--init-groups','--no-new-privs','/usr/bin/env','-C',u.pw_dir,'--']+a[2:],timeout=330 if inference else 180,env=env)
         audit('role',[u.pw_name,os.path.basename(a[2])[:80]],r[0])
         return r
     if a[0]=='lab-admin':

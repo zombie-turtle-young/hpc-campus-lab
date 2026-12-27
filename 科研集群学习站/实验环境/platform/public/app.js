@@ -352,16 +352,21 @@ function storeAction(action,r){
 const billingQuery=()=>new URLSearchParams({month,...admin()&&scope?{group:scope}:{}}).toString()
 function billPage(d){
  if(!Array.isArray(d.rows)||!d.totals||d.month!==month)throw Error('账期或报表数据不完整，请重新读取。')
- const t=d.totals
- const cols=r=>[money(r.total_cny),money(r.cpu_cny),money(r.gpu_cny),money(r.storage_cny),money(r.ai_cny),num(r.cpu_seconds),num(r.gpu_seconds),num(r.storage_gib_days,8),num(r.tokens)]
+ const t=d.totals,visible=admin()&&scope?groupName(scope):roleScope()
+ const hasReview=valid(t.review_requests)&&valid(t.review_cny),pending=hasReview&&Number(t.review_requests)>0
+ const review=panel('AI 交付复核 · '+visible,'',
+  hasReview?badge('待复核 AI 请求 '+num(t.review_requests)+' 笔',pending?'wait':'info')+'<b>已计入试算 '+money(t.review_cny)+'</b>':badge('未收到复核数据','wait'),
+  hasReview?'待复核金额已包含在推理费用和教学试算合计中，请勿重复相加。'+(pending?'请按下方计费说明中的明细号和作业号人工核对交付，尚未确认实际收费。':'平台不发起实际扣款。'):'请刷新账单或核对服务版本，缺失的复核数据不能按零处理。')
+ const aiFee=r=>money(r.ai_cny)+(valid(r.review_requests)&&Number(r.review_requests)>0?'<small>含待复核 '+num(r.review_requests)+' 笔 · '+money(r.review_cny)+'</small>':'')
+ const cols=r=>[money(r.total_cny),money(r.cpu_cny),money(r.gpu_cny),money(r.storage_cny),aiFee(r),num(r.cpu_seconds),num(r.gpu_seconds),num(r.storage_gib_days,8),num(r.tokens)]
  const statCards=stat('教学试算合计','invoice',money(t.total_cny),'人民币元 · '+month)+stat('CPU 用量','chip',num(t.cpu_seconds)+'<span> 核秒</span>','计算费用 '+money(t.cpu_cny))+
  stat('GPU 用量','pulse',num(t.gpu_seconds)+'<span> 卡秒</span>','GPU 费用 '+money(t.gpu_cny))+
  stat('模型用量','tasks',num(t.tokens)+'<span> token</span>','推理费用 '+money(t.ai_cny))
  const billRows=d.rows.map(r=>tr('<b>'+txt(r.user)+'</b><small>'+txt(r.group)+'</small>',...cols(r)))
  const list=table(['成员 / 课题组','合计（元）','CPU 费用','GPU 费用','存储费用','推理费用','CPU 核秒','GPU 卡秒','GiB·天','token'],billRows,'当前账期没有可见的计费记录。',tr('合计',...cols(t)))
- const summary=d.groups?.length>1?panel('按课题组汇总',table(['课题组','CPU','GPU','存储','推理','合计'],d.groups.map(r=>tr(groupName(r.group),money(r.cpu_cny),money(r.gpu_cny),money(r.storage_cny),money(r.ai_cny),'<b>'+money(r.total_cny)+'</b>')))):''
+ const summary=d.groups?.length>1?panel('按课题组汇总',table(['课题组','CPU','GPU','存储','推理','合计'],d.groups.map(r=>tr(groupName(r.group),money(r.cpu_cny),money(r.gpu_cny),money(r.storage_cny),aiFee(r),'<b>'+money(r.total_cny)+'</b>')))):''
  const notes=(d.notes||[]).map(n=>'<p class="row">'+esc(n)+'</p>').join('')
- return '<div class="grid stats">'+statCards+'</div>'+summary+panel('账单明细 · '+(admin()&&scope?groupName(scope):roleScope()),list,badge(d.month+' UTC','info'),'金额以服务端结算结果为准。总计、课题组小计与成员明细不能重复相加。')+
+ return '<div class="grid stats">'+statCards+'</div>'+review+summary+panel('账单明细 · '+visible,list,badge(d.month+' UTC','info'),'金额为当前可见范围的教学试算。总计、课题组小计与成员明细不能重复相加。')+
  (notes?panel('计费说明',pad(notes)):'')
 }
 async function downloadCSV(btn){

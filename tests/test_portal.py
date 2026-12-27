@@ -58,6 +58,12 @@ class Portal(unittest.TestCase):
                 self.assertIn('HttpOnly', r.headers['Set-Cookie'])
                 self.assertIn('SameSite=Strict', r.headers['Set-Cookie'])
                 self.sessions[data['name']] = r.headers['Set-Cookie'].split(';')[0], obj['csrf']
+            if op in ('login','logout') and r.status == 200:
+                cookie = r.headers['Set-Cookie']
+                self.assertTrue(cookie.startswith(f'hpc_portal_{self.port}='))
+                self.assertIn('; Path=/api; HttpOnly; SameSite=Strict;', cookie)
+                if op == 'logout':
+                    self.assertIn('Max-Age=0', cookie)
             return obj
         finally:
             conn.close()
@@ -65,6 +71,21 @@ class Portal(unittest.TestCase):
     def login(self, *names):
         for name in names:
             self.api('login', data=dict(name=name, password=self.initial[name]))
+
+    def test_port_cookie(self):
+        self.login('admin', 'brain02')
+        member, csrf = self.sessions['brain02']
+        secret = self.sessions['admin'][0].split('=', 1)[1]
+        alternate = 28746 if self.port != 28746 else 18746
+        other = f'portal={secret}; hpc_portal_{alternate}={secret}'
+        self.sessions['brain02'] = (other, csrf)
+        self.api('me', 'brain02', expected=401)
+        for value in (other + '; ' + member, member + '; ' + other):
+            self.sessions['brain02'] = (value, csrf)
+            self.assertEqual(self.api('me','brain02')['user']['name'], 'brain02')
+        self.api('logout', 'brain02', {})
+        self.api('me', 'brain02', expected=401)
+        self.assertEqual(self.api('me','admin')['user']['name'], 'admin')
 
     def test_sessions_and_visibility(self):
         self.api('me', expected=401)

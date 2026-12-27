@@ -17,6 +17,9 @@ install -m755 supervisor.py transport.py check-slurm web-access.py /usr/local/li
 install -m644 web.json /usr/local/lib/hpc-ai/
 if [[ "$WSL_DISTRO_NAME" = HPC-Lab-ReleaseTest ]]; then
     sed -i 's/18744/28744/g' /usr/local/lib/hpc-ai/{web.json,transport.py}
+    # Only change the public URL. Retain both loopback origins and the IPv4 listener.
+    sed -i '/"WEBUI_URL"/s/127\.0\.0\.1:28744/localhost:28744/' /usr/local/lib/hpc-ai/web.json
+    grep -Fq '"WEBUI_URL": "http://localhost:28744"' /usr/local/lib/hpc-ai/web.json
 fi
 install -m755 lab-gpu lab-ai-audit /usr/local/bin/
 install -m755 meter.py /usr/local/bin/lab-ai

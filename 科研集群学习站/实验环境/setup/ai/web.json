@@ -5,6 +5,7 @@
   "WEBUI_URL": "http://127.0.0.1:18744",
   "CORS_ALLOW_ORIGIN": "http://127.0.0.1:18744;http://localhost:18744",
   "WEBUI_ADMIN_NAME": "HPC Admin",
+  "AIOHTTP_CLIENT_TIMEOUT": "290",
   "WEBUI_AUTH": "true",
   "ENABLE_SIGNUP": "false",
   "ENABLE_PASSWORD_AUTH": "true",

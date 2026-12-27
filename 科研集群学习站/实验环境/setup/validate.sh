@@ -12,9 +12,14 @@ fail=0
 mkdir -p "$HOME/hpc-labs/reports"
 for f in "${files[@]}";do
   n=${f%.sh}
+  case "$n" in
+    g05|g06) limit=480;;  # 2 分钟拒绝演示、5 分钟推理，另留调度和对账时间。
+    g0[1-9]|g10) limit=390;;
+    *) limit=180;;
+  esac
   log="$HOME/hpc-labs/reports/$n.log"
   printf 'Checking %s ... ' "$n"
-  if (cd "$HOME"; timeout 180 bash -e "/usr/local/lib/hpc-lab/exercises/$f" </dev/null) >"$log" 2>&1 && grep -Fxq "PASS $n" "$log";then
+  if (cd "$HOME"; timeout "$limit" bash -e "/usr/local/lib/hpc-lab/exercises/$f" </dev/null) >"$log" 2>&1 && grep -Fxq "PASS $n" "$log";then
      echo "PASS $n"
   else
      echo "FAIL $n";tail -18 "$log";fail=1

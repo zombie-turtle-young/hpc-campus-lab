@@ -146,7 +146,7 @@ info=os.lstat(root)
 if not stat.S_ISDIR(info.st_mode) or info.st_uid!=os.getuid() or info.st_mode&0o077:
     sys.exit('日志目录权限异常')
 cmd=['/usr/bin/sbatch','--parsable','--partition=lab','--account='+user[:-2],
-     '--job-name=portal-'+kind,'-N1','-n1','--cpus-per-task='+cpus,'--time=4',
+     '--job-name=portal-'+kind,'-N1','-n1','--cpus-per-task='+cpus,'--time=5' if kind=='ai' else '--time=4',
      '--chdir='+root,'--output='+root+'/%j.log','--open-mode=truncate']
 if kind in ('gpu','ai'):cmd+=['--gres=gpu:1','--licenses=ollama:1']
 env=dict(os.environ,PORTAL_KIND=kind,PORTAL_SECONDS=seconds,PORTAL_PROMPT=prompt,SLURM_UMASK='0077')

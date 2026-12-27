@@ -40,12 +40,26 @@ test "$(hostname)" = control
 mkdir -p "$HOME/hpc-labs/ai-labs"
 cd "$HOME/hpc-labs/ai-labs"
 grep -Fx 'PASS ai-reconcile' g09.check
+scontrol show config | grep -E '^ClusterName[[:space:]]*=[[:space:]]*hpc-lab[[:space:]]*$'
 python3 - <<'PY' | tee g10.summary
-import json,csv
+import json,csv,re,subprocess
 from pathlib import Path
 def text(f):return Path(f).read_text().strip()
 def data(f):return json.loads(text(f))
 j=text('g03.job')
+assert re.fullmatch(r'[1-9][0-9]*',j), '请核对 G03 作业号'
+fields='JobIDRaw,User,Account,State,NodeList,ElapsedRaw,AllocTRES,ExitCode,Cluster'
+live=subprocess.check_output(['sacct','-nPX','-j',j,'-o',fields],text=True,timeout=15)
+for source,raw in [('g03.sacct',text('g03.sacct')),('SlurmDBD',live)]:
+    rows=[line.split('|') for line in raw.splitlines() if line.startswith(j+'|')]
+    assert len(rows)==1, (source,j,'缺失或重复的主作业记录')
+    row=rows[0]
+    assert row[:5]==[j,'brain01','brain','COMPLETED','c01'], (source,row)
+    assert len(row)>=7 and 'gres/gpu=1' in row[6].split(','), (source,row)
+    # 旧版 G03 快照只有前七列，退出码与集群始终从当前 SlurmDBD 复核。
+    if source=='SlurmDBD' or len(row)!=7:
+        assert row[7:]==['0:0','hpc-lab'], (source,row)
+    print(source,'|'.join(row))
 d=data('g10.state')
 assert d['month']==text('g09.month')
 assert d['users']['brain02']['enabled'] and not d['busy']
@@ -54,7 +68,9 @@ a,b=data('g08.pair')
 assert (a['status'],b['status'])==('firing','resolved')
 assert (a['fingerprint'],a['startsAt'])==(b['fingerprint'],b['startsAt'])
 with open('g09.detail.csv',encoding='utf-8-sig',newline='') as f:
-    assert any(r['job_id']==j and r['status']=='ok' and r['user']=='brain01' for r in csv.DictReader(f))
+    assert any(r['job_id']==j and r['status']=='ok' and r['user']=='brain01'
+               and r['project']=='brain' and r['source']=='slurm' and int(r['tokens'])>0
+               and r['created_utc'][:7]==d['month'] for r in csv.DictReader(f)), '未找到 G03 对应的成功推理流水'
 print('HPC-Lab AI 交接',text('g10.utc'),d['model'],'推理作业',j)
 print('告警',a['alertname'],a['fingerprint'],a['received_utc'],'->',b['received_utc'])
 print(text('g09.check'))

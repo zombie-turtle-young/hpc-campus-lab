@@ -68,7 +68,7 @@ assert b['users']['signal01']['enabled']
 assert y['remaining']>=512+16 and not b['busy'], '额度已恢复，请检查信号组余额和推理槽位后再复测'
 print('denials',x['denied'],'->',y['denied'],'CNY',y['amount_cny'])
 PY
-lab-as signal01 srun -A signal --gres=gpu:1 --licenses=ollama:1 -N1 -n1 -c1 -t 2 --immediate=15 lab-ai ask '只回答一个整数，三乘五等于几？' --max-tokens 16 | tee g06.ok
+lab-as signal01 srun -A signal --gres=gpu:1 --licenses=ollama:1 -N1 -n1 -c1 -t 5 --immediate=15 lab-ai ask '只回答一个整数，三乘五等于几？' --max-tokens 16 | tee g06.ok
 grep -Fq 'PASS ai-ask' g06.ok
 lab-ai quota signal
 echo PASS g06

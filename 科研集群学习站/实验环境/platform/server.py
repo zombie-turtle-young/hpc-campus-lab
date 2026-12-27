@@ -183,7 +183,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send((BASE/'public'/path[1:]).read_bytes(),mime=names[path[1:]])
         check(path.startswith('/api/'),'无此接口。',404)
         op=path[5:]
-        if not post and op=='health':return self.send(dict(ok=True))
+        if not post and op=='health':return self.send(dict(ok=True,launch_id=self.server.launch_id))
         if post:
             allow(self.headers.get('X-Portal')=='1' and self.headers.get('Origin') in (None,ORIGIN))
             check(self.headers.get_content_type()=='application/json' and not self.headers.get('Transfer-Encoding'))
@@ -191,7 +191,10 @@ class Handler(BaseHTTPRequestHandler):
             data=json.loads(self.rfile.read(size).decode());check(type(data)is dict)
         else:data={k:v[0] for k,v in parse_qs(link.query,max_num_fields=12).items()}
         raw=SimpleCookie(self.headers.get('Cookie',''))
-        sid=digest(raw['portal'].value) if 'portal' in raw else ''
+        # Browsers share cookies across ports. Derive the name from the configured
+        # listener, never a request header. Two lab sessions can then coexist.
+        cookie_name='hpc_portal_'+LOCAL.rsplit(':',1)[1]
+        sid=digest(raw[cookie_name].value) if cookie_name in raw else ''
         extra={}
         with db() as d:
             if post and op in ('login','register'):
@@ -214,7 +217,7 @@ class Handler(BaseHTTPRequestHandler):
                 d.execute('delete from sessions where id=? or expires<=?',(sid,int(time.time())))
                 d.execute('insert into sessions values(?,?,?,?)',(digest(token),name,csrf,int(time.time())+28800))
                 audit(d,name,u['org'],'登录','统一工作台');d.commit()
-                extra['Set-Cookie']='portal='+token+'; Path=/; HttpOnly; SameSite=Strict; Max-Age=28800'
+                extra['Set-Cookie']=cookie_name+'='+token+'; Path=/api; HttpOnly; SameSite=Strict; Max-Age=28800'
                 return self.send(dict(user=public(u),csrf=csrf),extra=extra)
             def session():
                 u=d.execute("select u.*,s.csrf from sessions s join users u on s.name=u.name where s.id=? and s.expires>? and u.active=1",(sid,int(time.time()))).fetchone()
@@ -226,7 +229,7 @@ class Handler(BaseHTTPRequestHandler):
                     u=session()
                     if op=='logout':
                         d.execute('delete from sessions where id=?',(sid,))
-                        extra['Set-Cookie']='portal=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0'
+                        extra['Set-Cookie']=cookie_name+'=; Path=/api; HttpOnly; SameSite=Strict; Max-Age=0'
                         obj=dict(message='已退出。')
                     else:obj=change(d,u,op,data,sid)
                     d.commit()
@@ -371,10 +374,13 @@ def change(d,u,op,data,sid):
     raise Fault('无此操作。',404)
 if __name__=='__main__':
     assert pwd.getpwuid(os.getuid()).pw_name=='hpcportal' and os.uname().nodename=='control'
+    launch_id=os.environ.pop('HPC_PORTAL_LAUNCH_ID','')
+    if not re.fullmatch('[0-9a-f]{32}',launch_id):raise RuntimeError('Missing portal launch ID')
     os.umask(0o077)
     bootstrap()
     threading.Thread(target=sample,daemon=True).start()
     http=ThreadingHTTPServer(('127.0.0.1',18746),Handler,bind_and_activate=False)
+    http.launch_id=launch_id
     http.socket.close();http.socket=socket.socket(fileno=int(sys.argv[1]))
     print('PORTAL_READY',flush=True)
     http.serve_forever()

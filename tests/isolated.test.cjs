@@ -45,7 +45,7 @@ function fixture(t) {
   const read = name => fs.readFileSync(file(name),'utf8')
   const exists = name => fs.existsSync(file(name))
   for (const page of pages) {
-    write(win.join(site,page),'<title>课程</title> '+page+' http://127.0.0.1:18746/ 127.0.0.1:18744 127.0.0.1:18747\n')
+    write(win.join(site,page),'<title>课程</title> '+page+' http://127.0.0.1:18746/ http://127.0.0.1:18744/ 127.0.0.1:18747\n')
   }
   write(win.join(site,'实验环境','unpublished.txt'),'private synthetic material')
   const links = new Set(),hardlinks = new Set()
@@ -122,13 +122,30 @@ test('isolated CLI writes only its own profile and course copy, preserving synth
   for (const [i,name] of pages.entries()) {
     const dest=f.read(win.join(copy,name))
     assert.equal(f.read(win.join(site,name)),before[i])
-    for (const port of [28746,28744,28747]) assert.ok(dest.includes('127.0.0.1:'+port),name)
+    for (const port of [28746,28747]) assert.ok(dest.includes('127.0.0.1:'+port),name)
+    assert.ok(dest.includes('http://localhost:28744/'),name)
+    assert.doesNotMatch(dest,/127\.0\.0\.1:28744\b/,name)
     assert.doesNotMatch(dest,/:1874[467]\b/)
   }
   assert.equal(f.read(notes),'preserve notes')
   assert.equal(f.read(bill),'preserve account history')
   assert.equal(f.guests.length,0)
   assert.equal(f.registry.length,1)
+})
+
+test('regenerating the real G04 link replaces the old IP alias only in the isolated course',t=>{
+  const f=fixture(t)
+  const app=win.join(site,'assets','app.js')
+  const installed=win.join(copy,'assets','app.js')
+  const template=fs.readFileSync(path.resolve(__dirname,'../科研集群学习站/assets/app.js'),'utf8')
+  f.write(app,template)
+  f.load().api.selectIsolated()
+  f.write(installed,template.replaceAll('18744','28744'))
+  f.load().api.selectIsolated()
+  assert.equal(f.read(app),template)
+  assert.ok(f.read(installed).includes('http://localhost:28744/'))
+  assert.doesNotMatch(f.read(installed),/127\.0\.0\.1:28744\b|:18744\b/)
+  assert.equal(f.guests.length,0)
 })
 
 test('default instance and Windows aliases cannot be rebound to another profile',t=>{
@@ -238,6 +255,17 @@ test('the default profile rejects a competing isolated path even before an impor
   assert.equal(f.guests.length,0)
 })
 
+test('default WebUI account viewer and course keep their original browser host',t=>{
+  const f=fixture(t)
+  f.mkdir(instance)
+  f.rows.push(record(primary,instance))
+  const result=f.load('ai-accounts')
+  assert.equal(result.status,0)
+  assert.deepEqual(result.messages,['http://127.0.0.1:18744'])
+  const app=fs.readFileSync(path.resolve(__dirname,'../科研集群学习站/assets/app.js'),'utf8')
+  assert.ok(app.includes('http://127.0.0.1:18744/'))
+})
+
 test('registered isolated copy accepts equivalent path spelling and never targets the old distro',t=>{
   const f=fixture(t)
   f.rows.push(record(primary,existing))
@@ -251,7 +279,7 @@ test('registered isolated copy accepts equivalent path spelling and never target
     const result=f.load(action)
     assert.equal(result.status,0)
     assert.deepEqual(f.guests.at(-1).slice(0,7),['-d',secondary,'-u','root','--cd','/','--exec'])
-    if (action==='ai-accounts') assert.match(result.messages[0],/:28744$/)
+    if (action==='ai-accounts') assert.deepEqual(result.messages,['http://localhost:28744'])
     else assert.equal(f.guests.at(-1).at(-1),action)
   }
   f.rows[1]=record(secondary,existing)
@@ -302,5 +330,22 @@ test('Windows batch launchers delegate to Node without embedding a distro name o
     assert.match(script,/\.cjs\b/i,name)
     assert.match(script,/runtime[\\/]node\.exe/i,'portable Node missing in '+name)
     if (expected[name]) assert.match(script,new RegExp('instance\\.cjs"?\\s+'+expected[name]+'\\b','i'),name)
+  }
+})
+
+test('course batch launchers scope UTF-8 and keep the Node exit code across pause and cleanup',()=>{
+  const dir=path.resolve(__dirname,'../科研集群学习站')
+  for (const name of fs.readdirSync(dir).filter(file=>/\.cmd$/i.test(file))) {
+    const script=fs.readFileSync(path.join(dir,name),'utf8').replaceAll('\r','')
+    assert.match(script,/^@echo off\nsetlocal EnableExtensions DisableDelayedExpansion\nset "WSL_UTF8=1"\n/i,name)
+    assert.match(script,/pushd "%~dp0" \|\| \([\s\S]*?exit \/b 1\n\)/i,name)
+    // Keep a blank line after UTF-8 notices. Some cmd.exe builds skip the next executable name.
+    assert.doesNotMatch(script,/^echo [^\n]*[^\x00-\x7f][^\n]*\nnode\.exe /im,name)
+    assert.match(script,/^node\.exe "[^\n]+"\s*[^\n]*\nset "labResult=%ERRORLEVEL%"\n(?::finish\n)?popd\n/m,name)
+    assert.match(script,/popd\n(?:if not "%labResult%"=="0" )?pause\n(?:cls\n)?if defined labCodePage chcp %labCodePage% >nul\nendlocal & exit \/b %labResult%\n?$/,name)
+    if (name==='AI-Bill.cmd') {
+      assert.match(script,/ai-bill\.cjs" "%~1"$/m)
+      assert.doesNotMatch(script,/%\*|%[1-9]/)
+    }
   }
 })

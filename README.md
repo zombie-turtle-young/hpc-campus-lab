@@ -4,13 +4,28 @@
 
 A hands-on HPC lab for Windows and WSL 2. Run Slurm jobs, operate shared storage, monitor two logical nodes, and reconcile GPU and local LLM usage across two research groups. [English quick start](docs/quickstart.en.md)
 
-[安装与依赖](docs/dependencies.md) · [阅读索引](科研集群学习站/reading.html) · [平台手册源码](科研集群学习站/实验环境/platform/guide.html) · [架构与验收](docs/operations.md) · [安全边界](SECURITY.md) · [参与开发](CONTRIBUTING.md)
+[安装与依赖](docs/dependencies.md) · [阅读索引](科研集群学习站/reading.html) · [平台手册源码](科研集群学习站/实验环境/platform/guide.html) · [架构与验收](docs/operations.md) · [安全边界](SECURITY.md) · [参与开发](CONTRIBUTING.md) · [更新日志](CHANGELOG.md)
+
+## Windows 一键安装
+
+**[下载 v0.1.0 安装包](https://github.com/zombie-turtle-young/hpc-campus-lab/releases/download/v0.1.0/HPC-Campus-Lab-v0.1.0-windows-x64.zip)** · [SHA-256 校验文件](https://github.com/zombie-turtle-young/hpc-campus-lab/releases/download/v0.1.0/SHA256SUMS.txt) · [安装说明与故障排查](docs/one-click.md) · [实机验收记录](docs/validation.md)
+
+1. 准备 x64 Windows 和 [WSL 2](https://learn.microsoft.com/zh-cn/windows/wsl/install)。将两个下载文件放在同一目录，在 PowerShell 运行下面的命令。确认结果为 `true` 后继续。
+2. 在本地 NTFS 盘完整解压 ZIP，双击 `HPC-Campus-Lab\Install.cmd`。发布包自带便携 Node.js，无需全局安装。首次安装会联网下载并校验 Linux 和监控组件。GitHub 的 `Source code` 压缩包只含源码。
+3. 安装成功后进入 `科研集群学习站`，双击 `Shell.cmd`，输入 `lab-verify d01`。看到 `PASS d01` 后继续第一天课程。装好 AI 的用户可运行 `管理平台账号.cmd` 查看本机账号。
+
+```powershell
+$zip = "HPC-Campus-Lab-v0.1.0-windows-x64.zip"
+(Get-FileHash -Algorithm SHA256 $zip).Hash -eq ((Get-Content .\SHA256SUMS.txt -Raw) -split '\s+')[0]
+```
+
+默认先搭建基础环境。自动安装 AI 需要 WSL 能使用 NVIDIA GPU 0，显存至少 6 GiB，基础安装后可用磁盘至少 24 GiB。只想练计算、计费、监控和存储时，运行 `.\Install.cmd --base`。网络中断后从原目录重试，大型归档支持分段续传。
+
+> **已有 `HPC-Lab` 时**，将 ZIP 解压到新目录，在新目录中运行 `.\Install.cmd --isolated`。独立实例 `HPC-Lab-ReleaseTest` 使用另一块虚拟磁盘、账号库和服务端口。请从 `HPC-Lab\课程\index.html` 进入这份课程，管理平台、Open WebUI 和 Grafana 分别使用 `127.0.0.1:28746`、`localhost:28744` 和 `127.0.0.1:28747`。请保留主机名，避免两套 WebUI 登录互相覆盖。宿主硬件与 WSL 内核仍共享，运行推理前请确认其他 GPU 任务已结束。切勿注销原实例。
 
 ![管理平台资源总览，节点、GPU、两个课题组的容量与服务状态，使用合成数据](docs/preview.png)
 
 > **先看课程无需安装。** 下载源码并解压，双击 [科研集群学习站/index.html](科研集群学习站/index.html)。70 课含 229 个操作步骤和 140 条排错提示，另有 10 节平台手册。页面可离线用，首次安装 Linux 环境需要联网。
->
-> **已有同名实例请先停在这里。** 同一 Windows 账号下，WSL 按发行版名称识别实例。若已安装其他位置的 `HPC-Lab`，请保留原目录，在另一台电脑或独立 Windows 用户下试装。不要注销或覆盖已有发行版。
 
 ## 可以练到什么
 
@@ -28,12 +43,14 @@ A hands-on HPC lab for Windows and WSL 2. Run Slurm jobs, operate shared storage
 | 路线 | 需要的环境 | 可用内容 |
 | --- | --- | --- |
 | 离线阅读 | 现代浏览器 | 全部课程、搜索、进度与静态平台手册 |
-| 基础实验 | x64 Windows、WSL 2、x64 Node.js 18+、系统自带 curl 与 tar | 30 天基础、11 课账号计费、9 课监控、10 课存储 |
+| 基础实验 | x64 Windows、WSL 2、系统自带 curl 与 tar。源码另需 x64 Node.js 18+ | 30 天基础、11 课账号计费、9 课监控、10 课存储 |
 | 完整平台 | 基础实验与支持 WSL 的 NVIDIA GPU，安装 AI 组件 | 10 课 GPU 与推理、三角色管理端、统一月账单、独立 Open WebUI |
 
 基础实验依赖 WSL 2 内核提供命名空间、NFS 服务端、XFS 及 loop 设备。参考环境使用 6 GiB 显存的 RTX 3060 Laptop GPU。基础归档约 645 MiB，AI 归档另约 3.44 GiB，WSL 磁盘、系统包、Python 环境与缓存还要占用额外空间。使用当前受支持的 Node.js LTS 即可，无需 `npm install`。
 
 ## 从源码启动
+
+下文以默认实例为例。已经通过发布包安装的用户可直接跳到「走一遍三角色流程」，独立实例请使用上面的 287xx 端口。
 
 在仓库根目录打开 PowerShell，先查看环境和下载计划。`--dry-run` 不会下载或注册发行版。
 
@@ -86,8 +103,10 @@ tail -n 10 ~/hpc-labs/reports/d01.log
 1. 用普通成员 `brain02` 登录，提交一个短 CPU 作业，记录作业号，等状态变为 `COMPLETED` 后核对输出。
 2. 退出，申请自己的脑组账号。负责人 `brain01` 初审，管理员 `admin` 终审。新成员登录后可看见映射的 Linux 名称。
 3. 新成员另行申请加速权限，两级通过后再提交 GPU 和大模型模板。切到 `signal01` 核对组间数据隔离。
-4. 在存储页面创建合成数据，让负责人做备份、校验与恢复。进入月账单，分别查看个人和全组数据，导出 CSV 核对作业编号与用量。
+4. 在存储页面创建合成数据，让负责人做备份、校验与恢复。分别以成员和负责人身份导出本人、本组的月账单 CSV，核对用量与试算金额。CSV 不含作业号。核对推理作业时，由获授权的操作者用 `lab-ai detail` 查 `job_id`，再用 `sacct` 查终态。
 5. 在平台点「平台使用手册」，继续做拒绝、恢复、告警和交接。也可离线打开 [guide.html](科研集群学习站/实验环境/platform/guide.html)。
+
+统一月账单共 26 列。**待复核 AI 金额已计入合计**，请勿重复相加。若 `lab-ai-audit` 返回 `3`，保留原账，按[对账规则](docs/operations.md#对账规则)核实推理结果是否交付。
 
 平台账号可在同一会话内操作计算、存储、GPU 和模型。单独访问 [Open WebUI](http://127.0.0.1:18744/) 时使用 `AI-Accounts.cmd` 中的独立教学账号，动态新增成员从管理平台提交推理。
 
@@ -110,5 +129,5 @@ tail -n 10 ~/hpc-labs/reports/d01.log
 
 - 仅供单机、可信操作者、合成数据实训。两个节点共享同一台主机，GPU 分配与模型许可控制调度并发，不提供硬件级隔离。请勿开放公网或存放真实科研、临床、身份数据。
 - 账单是 UTC 月度教学试算。模型任务按 token 计价，避免再次计入其 CPU 和 GPU 分配。存储只采用实际采到的组级日样本。详见[对账规则](docs/operations.md#对账规则)。
-- 仓库提供原创课程、配置、源码与合成截图。安装器按需取得外部组件。第三方文档镜像、二进制、模型权重、实例磁盘、账号库和真实账单均不随仓库分发。
+- 仓库提供原创课程、配置、源码与合成截图。发布 ZIP 另含 Windows 版 Node.js 及其许可 `runtime/LICENSE`。第三方文档镜像、模型权重、实例磁盘、账号库和真实账单均不随包分发。
 - 本项目原创部分采用 [MIT License](LICENSE)。上游软件、模型及其商标各自适用原许可。请在下载与部署前查看[组件来源](docs/dependencies.md)。

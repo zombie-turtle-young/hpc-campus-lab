@@ -13,7 +13,7 @@ node --version
 node tools/prepare-deps.cjs --dry-run
 ```
 
-确认没有需要保留的同名 `HPC-Lab` 发行版。下列三步适合希望在导入前核对下载结果的用户。也可以直接运行 `Install-Lab.cmd`，它会自动准备缺少的基础文件。
+若已有 `HPC-Lab`，请在新副本使用 [`.\Install.cmd --isolated`](one-click.md) 选择独立实例。以下三步适合希望在导入前核对下载结果的源码用户。发布包用户可将下文的 `node` 替换为 `.\runtime\node.exe`。也可以直接运行 `Install-Lab.cmd`，它会自动准备缺少的基础文件。
 
 ```powershell
 node tools/prepare-deps.cjs
@@ -75,11 +75,24 @@ node tools/prepare-deps.cjs --with-ai --check
 - 这些 APT 包跟随仓库更新。AI 的 [WebUI 安装脚本](../科研集群学习站/实验环境/setup/ai/web-install.sh) 还需访问 Python 包仓库及 CPU 版 PyTorch 源。缓存校验通过只表示归档完整，首次安装仍要联网，系统包及 Python 依赖的版本可能随时间变化。
 - NFS 服务端、XFS、loop 设备和命名空间依赖宿主 WSL 2 内核。软件包不能替代缺失的内核功能。
 
+### Open WebUI 首次安装
+
+安装器通过 [uv 0.14.0 的 PyPI 发布页](https://pypi.org/project/uv/0.14.0/#files)所列的 Linux x86_64 wheel 准备独立环境。它同时核对归档与其中可执行文件的摘要。Ubuntu 的 Python 3.12 在实例内创建虚拟环境，随后安装 [Open WebUI 0.14.3](https://pypi.org/project/open-webui/0.14.3/) 和 CPU 版 PyTorch。模型推理由 Ollama 使用 NVIDIA GPU。WebUI 的 Python 环境无需再下载一套 CUDA 运行库。
+
+下载过程中请保留窗口。诊断记录位于专用实例内的 `/opt/hpc-ai/web-install-retry.log`。可在 Windows PowerShell 只查看下载的包名，独立实例请把第一行改为 `HPC-Lab-ReleaseTest`。这条命令只能在确认已装好对应实例后使用。
+
+```powershell
+$lab = "HPC-Lab"
+wsl.exe -d $lab -u root --cd / --exec grep -E "^ *(Downloading|Downloaded) [A-Za-z0-9_.-]+" /opt/hpc-ai/web-install-retry.log
+```
+
+看到 WSL 的 localhost 代理提示时，先确认 Ubuntu 软件源和 Python 包仓库能否正常访问。Windows 的预检结果只说明 Windows 端连通性。遇到超时，检查对应实例的网络和代理策略，保留虚拟磁盘与缓存后重新运行安装器。请勿通过关闭 TLS 校验绕开证书错误。
+
 ## 失败时保留现场
 
 1. **出现 missing 或 invalid**。空目录执行 `--check` 会报告缺少文件。先执行准备命令。遇到摘要不符时，请将异常文件移出缓存后重试。工具拒绝覆盖已有异常文件，也不会跳过 HTTPS 或哈希验证。若上游更换了版本或模型标签，先核验新来源，再同步维护工具和 AI 导入器的固定摘要。
-2. **下载中断**。重跑同一条命令。已通过校验的文件会复用，未完成的归档单独重新下载。也可在另一台联网电脑按相同版本生成缓存，按表中路径复制后运行 `--check`。请勿复制已装好的实例、模型账号、密钥或个人数据。
-3. **首次导入后 APT 或监控安装中断**。检查代理、系统时间、证书、WSL 版本和磁盘空间。确认这次导入的发行版仍保留安装标记后，运行以下命令。它只接受带首次安装标记的 `HPC-Lab`。
+2. **下载中断**。从原目录重跑同一条命令。完整文件会复核摘要后复用。超过 100 MiB 的文件以 32 MiB 为一段，在上游支持 HTTP Range 时从已有进度恢复。其他归档重新下载。若最终摘要不符，按终端提示把对应的 `.hpc-download-<摘要>` 目录移到缓存外，再重试。也可在另一台联网电脑按相同版本生成缓存，按表中路径复制后运行 `--check`。请勿复制实例、账号、密钥或个人数据。
+3. **首次导入后 APT 或监控安装中断**。检查代理、系统时间、证书、WSL 版本和磁盘空间。重跑根目录 `Install.cmd` 会识别未完成的基础安装。源码用户也可运行以下命令。它要求实例归属当前目录且仍保留首次安装标记。
 
    ```powershell
    node "科研集群学习站/实验环境/install.cjs" --resume

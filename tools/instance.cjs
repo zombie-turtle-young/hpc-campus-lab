@@ -24,6 +24,9 @@ const distro = getProfile()
 const isolated = distro === isolatedName
 const portalPort = isolated ? 28746 : 18746
 const webUIPort = isolated ? 28744 : 18744
+// Host-only cookies are shared across ports. Give each WebUI a distinct browser host.
+const defaultWebUI = '127.0.0.1:18744'
+const isolatedWebUI = 'localhost:28744'
 const grafanaPort = isolated ? 28747 : 18747
 const failure = '无法核对当前 Windows 用户的 WSL 注册信息，已停止。请检查 Windows PowerShell 和 WSL 2。'
 const conflict = '拒绝操作同名 HPC-Lab 实例。请返回创建它的原目录。若只有默认实例，可在全新副本运行 Install.cmd --isolated。两个名称都已使用时，请换一个 Windows 用户。请勿注销已有发行版。'
@@ -126,7 +129,8 @@ function selectIsolated() {
     const dest = path.join(copy,name)
     if (checkLocal(dest,false) && fs.lstatSync(dest).nlink !== 1) throw Error('拒绝覆盖链接文件。')
     const text = fs.readFileSync(path.join(site,name),'utf8')
-    fs.writeFileSync(dest, text.replaceAll('18746','28746').replaceAll('18744','28744')
+    fs.writeFileSync(dest, text.replaceAll('18746','28746').replaceAll(defaultWebUI,isolatedWebUI)
+      .replaceAll('18744','28744')
       .replaceAll('18747','28747').replace('<title>', '<title>隔离环境 · '))
   }
   console.log('独立实例 '+isolatedName+'。请使用 HPC-Lab/课程/index.html 和本目录启动器。')
@@ -135,7 +139,7 @@ function selectIsolated() {
 function invoke(action) {
   const args = ['-d',distro,'-u','root','--cd','/','--exec']
   if (action==='ai-accounts') {
-    console.log('http://127.0.0.1:'+webUIPort)
+    console.log('http://'+(isolated ? isolatedWebUI : defaultWebUI))
     args.push('python3','-I','-c',"import json; d=json.load(open('/etc/hpc-ai/accounts.json'));print('\\n'.join(n+'@hpc.lab    '+s for n,s in d.items() if n!='admin'))")
   } else if (['check','shell','status'].includes(action)) {
     args.push('/usr/local/sbin/hpc-lab',action)

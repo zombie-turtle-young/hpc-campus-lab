@@ -8,6 +8,17 @@ function run(bin,argv,opts={}){
 }
 const exec=script=>run(checkedWSL(),['-d',distro,'-u','root','--cd','/','--exec','bash','-ec',script])
 const base='test "$WSL_DISTRO_NAME" = '+distro+'; test -x /usr/local/sbin/hpc-lab; test -f /root/hpc-setup/ai/install.sh; '
+const available=String.raw`
+ if [[ -e /root/.hpc-campus-lab-installing || -L /root/.hpc-campus-lab-installing ]];then
+   echo '基础环境尚未完成验收。请先在本目录运行 Install.cmd --base。';exit 2
+ fi
+ if [[ -e /etc/hpc-ai/enabled || -L /etc/hpc-ai/enabled ]];then
+   echo 'HPC-Lab AI 已启用。请使用 集群管理平台.cmd。';exit 2
+ fi
+ if [[ -e /etc/hpc-ai/accounts.ready || -L /etc/hpc-ai/accounts.ready ]];then
+   echo '检测到既有 AI 账号初始化记录，保留原状。请按 docs/one-click.md 核对。';exit 2
+ fi
+`
 // Check the live queue before downloads and again just before stopping Slurm.
 const idle=`
  /usr/local/sbin/hpc-lab start
@@ -21,11 +32,12 @@ const idle=`
    test "$?" = 1 || { echo '无法确认实验终端状态，已停止安装。';exit 1; }
  fi
 `
-async function main(){
- exec(base+`test ! -e /etc/hpc-ai/enabled || { echo 'HPC-Lab AI 已启用。请使用 集群管理平台.cmd。';exit 2; }
+async function main(args=[]){
+ if(args.length)throw Error('Install-AI.cmd 不接受参数。仅查看安装计划请用 Install.cmd --gpu --dry-run。')
+ exec(base+available+`
  test -c /dev/dxg && /usr/lib/wsl/lib/nvidia-smi -i 0 --query-gpu=name,memory.total --format=csv || { echo 'WSL NVIDIA GPU missing';exit 2; }
  grep -q 'Gres=gpu:1' /etc/slurm/slurm.conf
- test ! -s /etc/hpc-ai/accounts.ready`+idle)
+`+idle)
  // A resumed GPU install must use the scripts from the current checkout.
  // Refresh only the staging directory, without reprovisioning the running lab.
  require('./install.cjs').stageSetup()
@@ -33,7 +45,8 @@ async function main(){
  exec(base+'bash /root/hpc-setup/ai/web-install.sh')
  require('../../tools/prepare-deps.cjs').prepareSync({only:'ai'})
  await require('./ai-import.cjs')()
- exec(base+idle+`
+ exec(base+available+idle+available+`
+ test "$(cat /run/hpc-lab/keeper)" = "$pid" || { echo '实验服务已变化，请核对状态后重试。';exit 1; }
  nsenter -t "$pid" -n -m -u -- scontrol shutdown
  for i in {1..120};do if ! kill -0 "$pid" 2>/dev/null;then break;fi;sleep .25;done
  if kill -0 "$pid" 2>/dev/null;then echo '原服务尚未退出，等待后再试。';exit 1;fi
@@ -46,4 +59,9 @@ async function main(){
  done
  echo '检查 lab-gpu status 与 Logs.cmd';exit 1`)
 }
-if(require.main===module)main().catch(e=>{console.error(e.message);process.exitCode=1})
+module.exports={run:main}
+if(require.main===module){
+ const fail=e=>{console.error(e.message);process.exitCode=1}
+ try{require('../../tools/install-lock.cjs')(()=>main(process.argv.slice(2))).catch(fail)}
+ catch(e){fail(e)}
+}

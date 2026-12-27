@@ -1,5 +1,5 @@
 """Controller entry point. Only enrollment and GPU account TRES need root."""
-import os,sys,time,subprocess as sp,signal,socket,socketserver,pwd,grp,re,json,struct,fcntl,traceback
+import os,sys,time,subprocess as sp,signal,socket,socketserver,pwd,grp,re,json,struct,fcntl,traceback,secrets
 from pathlib import Path
 LIB=Path(__file__).resolve().parent
 RUN=Path('/run/hpc-portal')
@@ -114,6 +114,10 @@ def main():
     keeper=int(Path('/run/hpc-lab/keeper').read_text())
     lock=open(RUN/'service.lock','w')
     fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    # Public correlation ID only. Never use it as a credential or session token.
+    launch_id=secrets.token_hex(16)
+    receipt=RUN/'launch.id'
+    receipt.unlink(missing_ok=True)
     (RUN/'service.pid').write_text(str(os.getpid()))
     SOCK.unlink(missing_ok=True)
     gate=pwd.getpwnam('hpcportal')
@@ -130,9 +134,11 @@ def main():
         signal.signal(signal.SIGTERM,finish)
         child=sp.Popen(['/usr/bin/python3','-I','-B','-u',str(LIB/'server.py'),str(listener.fileno())],
              pass_fds=[listener.fileno()],cwd=gate.pw_dir,user=gate.pw_uid,group=gate.pw_gid,extra_groups=[],
-             env=dict(ENV,HOME=gate.pw_dir,USER='hpcportal'),stdin=sp.DEVNULL)
+             env=dict(ENV,HOME=gate.pw_dir,USER='hpcportal',HPC_PORTAL_LAUNCH_ID=launch_id),stdin=sp.DEVNULL)
         listener.close()
         try:
+            with receipt.open('x',encoding='ascii') as f:
+                f.write(f'{os.getpid()} {launch_id}\n')
             internal.timeout=1
             while child.poll() is None and Path('/proc',str(keeper),'ns/net').exists():
                 internal.handle_request()
@@ -140,6 +146,7 @@ def main():
                 # Reap finished requests even during a continuous stream of polls.
                 internal.service_actions()
         finally:
+            receipt.unlink(missing_ok=True)
             child.terminate()
             try:child.wait(6)
             except sp.TimeoutExpired:child.kill();child.wait()

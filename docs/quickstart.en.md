@@ -8,7 +8,15 @@ This project lets one operator rehearse the work of a research-computing team on
 
 Download and extract the repository, then open [the course](../科研集群学习站/index.html) in a browser. All 70 lessons and the separate [ten-part portal guide](../科研集群学习站/实验环境/platform/guide.html) are readable offline. Copy a step to the training shell only after checking what it does. The static page never runs commands.
 
-## Run a job
+## Windows installer
+
+1. On x64 Windows, [prepare WSL 2](https://learn.microsoft.com/en-us/windows/wsl/install). Download the [v0.1.0 ZIP for Windows](https://github.com/zombie-turtle-young/hpc-campus-lab/releases/download/v0.1.0/HPC-Campus-Lab-v0.1.0-windows-x64.zip) and [SHA256SUMS.txt](https://github.com/zombie-turtle-young/hpc-campus-lab/releases/download/v0.1.0/SHA256SUMS.txt). Compare `Get-FileHash .\HPC-Campus-Lab-v0.1.0-windows-x64.zip` with the published SHA-256 before extracting to a permanent folder on a local NTFS drive.
+2. Double-click `Install.cmd`. The ZIP includes a portable Node.js runtime and its license in `runtime/`. First installation downloads Ubuntu Base, Ubuntu packages and monitoring tools. The optional AI stack also downloads Ollama, the Qwen model and Python packages. To retry after a network interruption, run the installer from the same directory.
+3. Run `科研集群学习站\Shell.cmd` and type `lab-verify d01`. Look for `PASS d01`. Open `科研集群学习站\管理平台账号.cmd` to view local credentials after installing the AI stack.
+
+Use `.\Install.cmd --base` for CPU-only training. Automatic AI installation requires WSL access to NVIDIA GPU 0 with at least 6 GiB VRAM and 24 GiB of remaining disk space after base setup. For an independent second installation in a **fresh folder**, run `.\Install.cmd --isolated`. Use `HPC-Lab\课程\index.html` for the second course and `127.0.0.1:28746` (portal), `localhost:28744` (Open WebUI) and `127.0.0.1:28747` (Grafana). Keep the distinct hostnames or use separate browser profiles to avoid overwriting the other WebUI login. The dedicated `HPC-Lab-ReleaseTest` distribution has its own storage, identities and services. It still shares host hardware and the WSL kernel.
+
+## Run a job from source
 
 Use an x64 Windows machine with WSL 2, an x64 Node.js runtime (18 or later, a supported LTS is recommended), system curl and tar. The WSL kernel must support namespaces, loop devices, XFS and NFS server functionality. The first install needs network access. No npm install is needed.
 
@@ -20,7 +28,7 @@ wsl.exe --list --verbose
 node tools/prepare-deps.cjs --dry-run
 ```
 
-If another `HPC-Lab` distribution already exists, leave it intact and use a separate Windows user or a different machine. The distribution name belongs to the Windows account. A second clone alone does not create a second environment.
+The following steps assume the default profile. If `HPC-Lab` already belongs to another folder, select the isolated profile above. Keep the folder of each registered installation in place. Never unregister an existing distribution to resolve a name conflict.
 
 Run each command after the previous step has succeeded.
 

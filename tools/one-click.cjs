@@ -154,7 +154,16 @@ function host(instance) {
 const inspectScript = String.raw`
 test "$WSL_DISTRO_NAME" = "$1" || exit 2
 marker=0; ready=0; enabled=0; partial=0; busy=0; gpu=0
-if test -f /root/.hpc-campus-lab-installing; then marker=1; fi
+progress=/root/.hpc-campus-lab-installing
+if test -e "$progress" || test -L "$progress"; then
+  test -f "$progress" && test ! -L "$progress" && test "$(stat -c %u:%h "$progress")" = 0:1 ||
+    { echo HPC_PROGRESS_INVALID; exit 0; }
+  marker=1
+  if test -s "$progress"; then
+    printf 'check-pending\n' | cmp -s - "$progress" || { echo HPC_PROGRESS_INVALID; exit 0; }
+    marker=2
+  fi
+fi
 if test -x /usr/local/sbin/hpc-lab && test -s /etc/slurm/slurm.conf; then ready=1; fi
 if test -f /etc/hpc-ai/enabled; then enabled=1; elif test -s /etc/hpc-ai/accounts.ready; then partial=1; fi
 if test -c /dev/dxg && grep -q '^NodeName=c01 .*Gres=gpu:1' /etc/slurm/slurm.conf 2>/dev/null; then
@@ -183,7 +192,8 @@ printf 'HPC_STATE %s %s %s %s %s %s\n' "$marker" "$ready" "$enabled" "$partial" 
 function inspect(instance) {
   const text = capture(instance.checkedWSL(),['-d',instance.distro,'-u','root','--cd','/','--exec',
     '/bin/bash','-ec',inspectScript,'one-click',instance.distro],{timeout:90000})
-  const line = text?.match(/^HPC_STATE ([01]) ([01]) ([01]) ([01]) ([01]) (\d+)$/m)
+  if (text==='HPC_PROGRESS_INVALID') throw Error('安装进度标记异常，已停止。请保留现场，不要编辑标记。')
+  const line = text?.match(/^HPC_STATE ([012]) ([01]) ([01]) ([01]) ([01]) (\d+)$/m)
   if (!line) throw Error('无法确认本实例的安装状态，已停止。请核对 wsl.exe --list --verbose 和 docs/one-click.md。')
   const [marker,ready,enabled,partial,busy,gpu] = line.slice(1).map(Number)
   return {marker,ready,enabled,partial,busy,gpu}
@@ -232,16 +242,34 @@ function downloads(groups) {
     urls.set('security.ubuntu.com','https://security.ubuntu.com/ubuntu/dists/noble-security/InRelease')
   }
   if (groups.includes('ai')) {
-    urls.set('pypi.org','https://pypi.org/pypi/uv/json')
+    urls.set('pypi.org','https://pypi.org/pypi/open-webui/0.14.3/json')
+    // The PyPI CDN root rejects probes. Ask for the pinned wheel used by web-install.sh.
+    urls.set('files.pythonhosted.org','https://files.pythonhosted.org/packages/82/2e/71128f4d8235d7d82560f0c9ab305f26880a2122e4402f464dff7aae14f1/uv-0.14.0-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl')
     urls.set('download.pytorch.org','https://download.pytorch.org/whl/cpu/')
   }
   return {bytes,urls}
 }
 
-async function network(groups,free) {
+// The Windows cache and the expanded Linux files coexist on disk. Do not
+// charge the expansion floor again when resuming or reusing an existing VHDX.
+function checkSpace(groups,free,bytes,fresh,log=console.log) {
+  if (free <= bytes) throw Error('安装盘连下载缓存都放不下。请先清理其他文件，再运行安装器。')
+  const base = groups.includes('monitor'), ai = groups.includes('ai')
+  const reserve = (base?2:0) + (ai?4:0)
+  const recommended = (base?8:0) + (ai?24:0)
+  if (free < recommended*GiB) {
+    log('  安装盘余量偏低。此路线建议预留约 '+recommended+' GiB，已缓存归档仍需在虚拟磁盘中解包。')
+  }
+  if (fresh && free-bytes < reserve*GiB) {
+    throw Error('首次安装在下载后预计不足 '+reserve+' GiB，放不下展开的组件。请释放空间再试。'+
+      (ai?'可以先用 Install.cmd --base 安装基础课程。':''))
+  }
+}
+
+async function network(groups,free,fresh=false) {
   const {bytes,urls} = downloads(groups)
   console.log('  预计未缓存归档约 '+(bytes/GiB).toFixed(2)+' GiB，另需系统包或 Python 依赖。')
-  if (free <= bytes) throw Error('安装盘连下载缓存都放不下。请先清理其他文件，再运行安装器。')
+  checkSpace(groups,free,bytes,fresh)
   const results = await Promise.all([...urls].map(([host,url])=>new Promise(resolve=>{
     cp.execFile(system('curl.exe'),['-q','--silent','--head','--location','--max-redirs','8','--proto','=https',
       '--proto-redir','=https','--connect-timeout','5','--max-time','12','--output','NUL','--write-out','%{http_code}','--url',url],
@@ -263,11 +291,19 @@ function openPage(target) {
 }
 
 function nativeSteps(instance) {
+  // The outer installer already owns the checkout lock. Load each module
+  // after profile selection, without entering its separate command-line lock.
+  async function stage(name,args,message) {
+    try { await require(path.join(lab,name)).run(args) }
+    catch (e) { throw Error(e.message+'\n'+message) }
+  }
   return {
     host:()=>host(instance), inspect:()=>inspect(instance), disk:diskInfo, network,
-    base:resume=>child(path.join(lab,'install.cjs'),resume?['--resume']:[],
+    base:resume=>stage('install.cjs',resume?['--resume']:[],
       '基础阶段未完成。请保留本目录，解决上方报错后重新运行 Install.cmd。'),
-    gpu:()=>child(path.join(lab,'ai-install.cjs'),[],
+    verify:()=>stage('install.cjs',['--verify-pending'],
+      '基础环境验收未通过。请检查 Logs.cmd，待实验空闲后重新运行 Install.cmd --resume --base。'),
+    gpu:()=>stage('ai-install.cjs',[],
       'AI 阶段未完成。请核对上方报错和 docs/one-click.md。'+aiHelp),
     waitAI:()=>waitForAI(instance),
     portal:()=>child(path.join(lab,'platform','launch.cjs'),['--start'],
@@ -300,26 +336,33 @@ async function workflow(options,instance,step) {
     if (gpuCandidate(options.mode,machine.gpu,machine.free)) groups.push('ai')
     log('[预检] 按预期安装路线检查下载源，未进入发行版。')
     if (options.mode==='gpu' && !machine.gpu) log('  Windows 未报告 NVIDIA GPU 0。请检查驱动，或先选择 --base。')
-    await step.network(groups,machine.free)
+    await step.network(groups,machine.free,!machine.exists)
     log('主机预检完成。实际安装时还会核对实例内的组件和 GPU。')
     return
   }
   log('[2/4] 识别基础环境与安装进度')
   let state = machine.exists ? step.inspect() : null
-  const resume = !!state?.marker
-  if (options.resume && !resume) throw Error('未找到首次安装中断标记，已停止续装。已装好的环境请直接运行 Install.cmd。')
+  const resume = state?.marker===1
+  const pending = state?.marker===2
+  if (options.resume && !resume && !pending) throw Error('未找到首次安装中断标记，已停止续装。已装好的环境请直接运行 Install.cmd。')
+  if (pending && !state.ready) throw Error('存在待验收标记，但基础组件不完整。请保留现场并查看 Logs.cmd，不要重新导入。')
   if (state && !state.ready && !resume) throw Error('实例缺少基础组件和中断标记，未接管。请保留现场并查看 docs/one-click.md。')
-  if (resume && (state.busy || state.enabled || state.partial)) throw Error(occupied)
+  if ((resume || pending) && (state.busy || state.enabled || state.partial)) throw Error(occupied)
   const fresh = !state || resume
-  if (fresh) {
-    if (machine.free < 8*GiB) log('  余量偏低。基础实验建议预留约 8 GiB，实际占用取决于安装的软件包。')
+  if (pending) {
+    if (options.mode==='gpu') throw Error('基础环境仍待验收。请先运行 Install.cmd --resume --base，通过后再运行 Install.cmd --gpu。')
+    log('  基础组件已经安装。本次仅重试服务验收和双节点短作业，不重装或停止实例。')
+    await step.verify()
+    state=step.inspect()
+    if (!state.ready || state.marker || state.enabled || state.partial) throw Error('基础验收后的状态未能确认。请保留现场并查看 Logs.cmd。')
+  } else if (fresh) {
     log(resume ? '  将继续本目录中断的基础安装。' : '  将在本目录新建专用 WSL 2 实例。')
-    await step.network(baseGroups(resume),machine.free)
+    await step.network(baseGroups(resume),machine.free,!resume)
     if (resume) {
       const again = step.inspect()
-      if (!again.marker || again.busy || again.enabled || again.partial) throw Error('续装条件已经变化，已停止。请重新运行 Install.cmd。')
+      if (again.marker!==1 || again.busy || again.enabled || again.partial) throw Error('续装条件已经变化，已停止。请重新运行 Install.cmd。')
     }
-    step.base(resume)
+    await step.base(resume)
     state = step.inspect()
     if (!state.ready || state.marker) throw Error('基础安装状态尚未确认，请检查上方安装记录。')
   } else log('  已有基础环境，跳过重装。')
@@ -339,19 +382,18 @@ async function workflow(options,instance,step) {
     } else if (requested || automatic) {
       if (!state.gpu) throw Error(unavailable)
       if (state.busy) throw Error(occupied)
-      if (free < 24*GiB) log('  当前 AI 安装余量低于建议值 24 GiB，请留意磁盘占用。')
       log('  WSL GPU 0 显存 '+state.gpu+' MiB，准备安装 AI 组件。安装期间请勿提交作业。')
       // Automatic setup can still deliver the working base when the optional
       // sources are unreachable. Never hide an error after AI installation starts.
       let proceed = true
-      try { await step.network(['ai'],free) }
+      try { await step.network(['ai'],free,!machine.exists) }
       catch (e) {
         if (requested) throw e
         proceed = false
         log('  AI 下载预检未通过。'+e.message+' 本次进入基础版，排除故障后可运行 Install.cmd --gpu。')
       }
       if (proceed) {
-        step.gpu()
+        await step.gpu()
         state = step.inspect()
         if (!state.enabled || !state.gpu) throw Error('未能确认 AI 启用标记和 GPU 状态。'+aiHelp)
       }
@@ -434,7 +476,7 @@ async function main(argv,session={}) {
   return exclusive(run)
 }
 
-module.exports = {parse,decode,wslInfo,downloads,inspectScript,readyScript,gpuCandidate,workflow,main}
+module.exports = {parse,decode,wslInfo,downloads,checkSpace,inspectScript,readyScript,gpuCandidate,workflow,exclusive,main}
 if (require.main===module) {
   const args=process.argv.slice(2)
   const session={}

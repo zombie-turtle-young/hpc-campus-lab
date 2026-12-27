@@ -78,6 +78,7 @@ async function simulate(entry, args, {cli=true, present=true, registration=()=>r
     return {status:busy?1:0}
   }}
   const stub = id => {
+    if (id.endsWith('/tools/install-lock.cjs')) return task=>Promise.resolve().then(task)
     if (id.endsWith('/tools/instance.cjs')) return guard
     if (id.endsWith('/tools/prepare-deps.cjs')) return dependencies
     if (id==='node:child_process') return cp

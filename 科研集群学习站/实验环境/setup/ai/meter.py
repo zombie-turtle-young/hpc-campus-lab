@@ -46,7 +46,7 @@ DEFAULT = 128
 USAGE = """lab-ai status | json | quota GROUP | usage [YYYY-MM] [GROUP]
 lab-ai bill YYYY-MM [GROUP] | detail YYYY-MM [GROUP]
 lab-ai set-quota GROUP TOKENS | pause USER | resume USER
-lab-as brain01 srun -A brain --gres=gpu:1 --licenses=ollama:1 -N1 -n1 -c1 -t 3 --immediate=15 lab-ai ask '你好' --max-tokens 32
+lab-as brain01 srun -A brain --gres=gpu:1 --licenses=ollama:1 -N1 -n1 -c1 -t 5 --immediate=15 lab-ai ask '你好' --max-tokens 32
 时间按 UTC。账单按成功请求统计，金额为教学试算。只使用合成文本。
 """
 SCHEMA = """
@@ -202,15 +202,33 @@ class UnixHTTP(http.client.HTTPConnection):
         self.sock.settimeout(self.timeout)
         self.sock.connect(BACKEND)
 
+# First-run CUDA compilation can take over two minutes. Keep the upstream
+# request inside the 280 s WebUI lease and the 300 s Slurm allocation. Do
+# not retry a request here: the backend might already have completed it.
+UPSTREAM_SECONDS = 250
+
+def stop_upstream(sock):
+    try:
+        sock.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass
+
 def ollama(payload,emit):
     """Read the metrics directly from Ollama's final message, including streamed calls."""
-    conn=UnixHTTP('localhost',timeout=125)
+    conn=UnixHTTP('localhost',timeout=min(245,UPSTREAM_SECONDS))
+    timer=watch=None
     streaming=emit is not None
     text=[]
     start=time.monotonic()
     try:
         conn.request('POST','/api/chat',encode(dict(payload,stream=streaming)).encode(),
                      {'Content-Type':'application/json','Connection':'close'})
+        # Connection: close can detach the response from conn.sock. A duplicate
+        # descriptor lets the deadline interrupt a stalled read even after headers.
+        watch=conn.sock.dup()
+        timer=threading.Timer(max(0,UPSTREAM_SECONDS-(time.monotonic()-start)), stop_upstream,(watch,))
+        timer.daemon=True
+        timer.start()
         res=conn.getresponse()
         if res.status!=200:
             raise OSError('upstream HTTP status '+str(res.status))
@@ -218,7 +236,7 @@ def ollama(payload,emit):
         while True:
             line=res.readline(262145) if streaming else res.read(262145)
             size+=len(line)
-            if not line or size>1_000_000 or time.monotonic()-start>138:
+            if not line or size>1_000_000 or time.monotonic()-start>=UPSTREAM_SECONDS:
                 raise OSError('incomplete response')
             row=json.loads(line)
             piece=row['message']['content']
@@ -231,6 +249,10 @@ def ollama(payload,emit):
                 return ''.join(text),row
             if not streaming:raise ValueError('incomplete response')
     finally:
+        if timer is not None:
+            timer.cancel()
+        if watch is not None:
+            watch.close()
         conn.close()
 
 class Meter:
@@ -497,7 +519,7 @@ class Web(BaseHTTPRequestHandler):
         path=self.path.split('?',1)[0].rstrip('/')
         if self.command=='GET' and path=='/health':
             with self.server.meter.db() as db:
-                if db.execute("SELECT 1 FROM events WHERE status='running' AND unixepoch()-unixepoch(created_utc)>240").fetchone():
+                if db.execute("SELECT 1 FROM events WHERE status='running' AND unixepoch()-unixepoch(created_utc)>300").fetchone():
                     return self.reply(503,{'ok':False})
             return self.reply(200,{'ok':True})
         headers=self.headers.get_all('Authorization',[])
@@ -622,7 +644,7 @@ def client(args):
     data=encode(request).encode()+b'\n'
     require(len(data)<=32768,'INVALID','输入超限')
     with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as conn:
-        conn.settimeout(166)
+        conn.settimeout(280 if args[0]=='ask' else 166)
         conn.connect(str(SOCKET))
         conn.sendall(data)
         line=conn.makefile('rb').readline(2_000_000)

@@ -82,6 +82,21 @@ if [ ! -x ./web/bin/python ];then
 fi
 ./web/bin/python -I -c 'import sys; assert sys.prefix == "/opt/hpc-ai/web" and sys.version_info[:2] == (3,12)'
 export UV_SYSTEM_CERTS=true UV_HTTP_TIMEOUT=300 UV_HTTP_RETRIES=5 UV_CONCURRENT_DOWNLOADS=6 UV_CACHE_DIR=/opt/hpc-ai/uv-cache
-"$uv" pip install --python /opt/hpc-ai/web/bin/python --only-binary :all: --torch-backend cpu 'open-webui==0.14.3' > /opt/hpc-ai/web-install-retry.log 2>&1 || { tail -n 24 web-install-retry.log; exit 2; }
+# Large wheels take time. Stream package names and sizes to the installer.
+# Keep diagnostic URLs and any proxy details in a root-only guest log.
+log=/opt/hpc-ai/web-install-retry.log
+test ! -L "$log"
+(umask 077; : >"$log")
+chmod 600 "$log"
+echo '正在解析 Open WebUI 依赖，大文件下载期间请保留本窗口。'
+if ! "$uv" pip install --python /opt/hpc-ai/web/bin/python --only-binary :all: --torch-backend cpu 'open-webui==0.14.3' 2>&1 |
+    tee "$log" | awk '
+    /^(Resolved|Prepared|Installed|Audited) [0-9]+ packages? in [0-9.ms ]+$/ ||
+    /^ *Download(ing|ed) [A-Za-z0-9_.-]+( \([0-9.]+[KMG]iB\))?$/ {
+      print; fflush()
+    }'; then
+    echo 'Open WebUI 软件包安装未完成。请在本实例检查 /opt/hpc-ai/web-install-retry.log，确认联网后重试。' >&2
+    exit 2
+fi
 ./web/bin/python -I -c 'import importlib.metadata as m;print("Open WebUI",m.version("open-webui"))'
 "$uv" pip check --python /opt/hpc-ai/web/bin/python

@@ -30,7 +30,7 @@ test "$(id -un)" = trainee
 test "$(hostname)" = control
 mkdir -p "$HOME/hpc-labs/ai-labs"
 cd "$HOME/hpc-labs/ai-labs"
-lab-as brain01 srun -A brain --gres=gpu:1 --licenses=ollama:1 -N1 -n1 -c1 -t 2 --immediate=15 lab-ai ask '只回答一个词，天空常见的颜色是什么？' --max-tokens 32 | tee g03.reply
+lab-as brain01 srun -A brain --gres=gpu:1 --licenses=ollama:1 -N1 -n1 -c1 -t 5 --immediate=15 lab-ai ask '只回答一个词，天空常见的颜色是什么？' --max-tokens 32 | tee g03.reply
 grep -F 'PASS ai-ask' g03.reply
 for step in {1..10};do
   lab-gpu json > g03.postgpu
@@ -66,14 +66,21 @@ print('model residency',load('g03.postgpu').get('loaded'))
 Path('g03.job').write_text(str(a['job_id'])+'\n')
 PY
 j=$(cat g03.job)
-[[ "$j" =~ ^[0-9]+$ ]]
+[[ "$j" =~ ^[1-9][0-9]*$ ]]
 for i in {1..15};do
-  sacct -X -nP -j "$j" -o JobIDRaw,User,Account,State,NodeList,ElapsedRaw,AllocTRES > g03.sacct
-  if grep -Fq "$j|brain01|brain|COMPLETED|" g03.sacct;then break;fi
+  sacct -X -nP -j "$j" -o JobIDRaw,User,Account,State,NodeList,ElapsedRaw,AllocTRES,ExitCode,Cluster > g03.sacct
+  if grep -Eq "^${j}[|]brain01[|]brain[|](COMPLETED|TIMEOUT|FAILED|CANCELLED)[|]" g03.sacct;then break;fi
   sleep 1
 done
-grep -F "$j|brain01|brain|COMPLETED|" g03.sacct
-grep -F 'gres/gpu=1' g03.sacct
+cat g03.sacct
+awk -F'|' -v j="$j" '
+  $1==j {
+    count++
+    if ($2=="brain01" && $3=="brain" && $4=="COMPLETED" && $5=="c01" &&
+        $7 ~ /(^|,)gres\/gpu=1(,|$)/ && $8=="0:0" && $9=="hpc-lab") ok++
+  }
+  END {exit !(count==1 && ok==1)}
+' g03.sacct || { echo '作业未正常完成或分配不符，请先核对 lab-ai detail 和 sacct，勿直接重提。' >&2; exit 1; }
 python3 -c 'import json; m=json.load(open("g03.postgpu")).get("loaded"); assert m and m.get("size_vram",0)>0, "No GPU residency. Check lab-gpu status before retrying."'
 echo PASS g03
 )

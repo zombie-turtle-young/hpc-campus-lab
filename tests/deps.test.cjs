@@ -159,6 +159,7 @@ function installer(t, args, names = '', allowResume = false, mounted = false) {
   const calls = []
   const platform = {platform: 'win32', arch: 'x64', env: {SystemRoot: root}, argv: ['node', 'install.cjs', ...args]}
   const stub = {
+    '../../tools/install-lock.cjs': task => Promise.resolve(task()),
     '../../tools/instance.cjs': {distro:'HPC-Lab', assertInstance() {}, checkedWSL: () => 'wsl.exe'},
     'node:fs': {accessSync() {}, statSync: () => ({isFile: () => true}), lstatSync: () => undefined},
     'node:child_process': {spawnSync: (_, argv, opts) => {

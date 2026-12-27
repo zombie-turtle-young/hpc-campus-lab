@@ -244,12 +244,12 @@ sacct -nPX -j "$pair" -o JobIDRaw,User,Account,State,NodeList,Start,End,AllocTRE
 <h3>调用本地大模型</h3>
 <ol>
 <li>在「作业调度」选择「大模型推理」，输入「用两句话解释 Slurm 中的排队与运行，举一个合成作业例子」。提示词限 1 至 300 字，平台模板最多生成 96 个 token。</li>
-<li>记下作业号，等 COMPLETED 后查看输出。找到模型回答、<code>AI_USAGE</code> 与 <code>PASS ai-ask</code>，记录 <code>job_id</code>、输入输出 token 和金额。首次装载模型可能需要等待。</li>
+<li>记下作业号。首次加载模型可能较慢，推理模板申请 5 分钟运行时间。作业以 <code>COMPLETED</code>、<code>0:0</code> 结束后，核对模型回答、<code>AI_USAGE</code> 与 <code>PASS ai-ask</code>，记录 <code>job_id</code>、输入输出 token 和金额。若出现 <code>TIMEOUT</code>，先按下方命令核对流水，再按<a href="#billing">第 07 节</a>复核交付，避免重复提交。</li>
 <li>运维终端核对以下结果。<code>sacct</code> 给出分配和完成状态，<code>lab-ai detail</code> 给出每次推理的来源、作业号、用量和计费结果。若有多行匹配，逐笔核对。</li>
 </ol>
 <pre><code>read -rp '本次推理作业号 ' j
 m=$(date -u +%Y-%m)
-sacct -nPX -j "$j" -o JobIDRaw,JobName,Account,User,State,NodeList,AllocTRES
+sacct -nPX -D --local -j "$j" -o JobIDRaw,JobName,Account,User,State,ExitCode,NodeList,AllocTRES,Cluster
 lab-ai detail "$m" brain | awk -F, -v job="$j" 'NR==1 || $6==job'
 lab-ai quota brain</code></pre>
 <p class="tip">若使用信号组，替换命令中的 brain。跨月复核时，把变量 m 改为请求发生时的 UTC 月份。平台账号与 Open WebUI 账号分别管理。</p>
@@ -286,32 +286,40 @@ lab-as brain01 sha256sum "/shared/brain/$src" "/shared/brain/$dst"</code></pre>
 <h2><span>07</span>按 UTC 月份对账，导出 CSV</h2>
 <ol>
 <li>普通用户打开「用量账单」，选择作业发生的月份，核对本人 Linux 身份和账单。换到本组负责人后，应增加同组成员行与「项目存储」行。</li>
-<li>管理员选择全部课题组查看两组汇总，再分别切换 brain 与 signal 复核。点「导出 CSV」，核对文件中的 UTC 月份、分配秒数、计费秒数、输入输出 token、存储留样和费用。</li>
-<li>只把「成员」与「项目存储」行相加，用「项目小计」和「总计」行做交叉核对。用户筛选结果不包含项目存储。若有迟到的作业记录或进行中的请求，等其完成后再刷新并重新导出。</li>
+<li>管理员先查看全部课题组，再分别切换 brain 与 signal。点「导出 CSV」，确认共 <strong>26 列</strong>。核对 UTC 月份、分配秒数、计费秒数、输入输出 token、存储留样和费用。第 24 至 26 列依次为「待复核 AI 请求数」「待复核 AI（元，已计入试算）」「合计（元）」。</li>
+<li>只汇总「成员」与「项目存储」行，用「项目小计」和「总计」交叉核对。个人报告不含项目存储。待复核请求按笔计数，同一作业可对应多笔请求。<strong>待复核金额已包含在 AI 费用及合计内，不能再加一次。</strong>若有迟到的作业记录或进行中的请求，等其完成后再刷新并导出。</li>
 </ol>
 <h3>算一个能独立复核的教学例子</h3>
-<p>假设脑组这一个月只完成下表所列任务。采用实验费率 <code>lab-v1</code>，不发起实际扣款。</p>
+<p>假设脑组本月只有下表所列用量，采用实验费率 <code>lab-v1</code>，不发起实际扣款。其中一次推理在网关显示 <code>ok</code>，Slurm 显示 <code>TIMEOUT 0:0</code>。这笔请求已取得完整用量，仍需核实用户是否收到回答。</p>
 <div class="table"><table>
 <thead><tr><th>计费项</th><th>示例数据与算法</th><th>金额（元）</th></tr></thead>
 <tbody>
 <tr><td>CPU</td><td>1 核普通计算 60 秒，加上 GPU 检查的 1 核 10 秒。共 70 核秒 × 3.60 元 / 3600。signal 的单价为 7.20 元每核时。</td><td>0.070000</td></tr>
 <tr><td>GPU</td><td>GPU 检查实际分配 1 卡 10 秒。10 卡秒 × 18 元 / 3600。</td><td>0.050000</td></tr>
-<tr><td>AI 推理</td><td>成功请求输入 40、输出 8 个 token。按输入 2 微元、输出 6 微元计算，(40 × 2 + 8 × 6) / 1,000,000。</td><td>0.000128</td></tr>
+<tr><td>AI 推理</td><td>输入 40、输出 8 个 token。按输入 2 微元、输出 6 微元计算，(40 × 2 + 8 × 6) / 1,000,000。对应 c01 上唯一匹配的单卡超时作业，待复核 1 笔，不另计核时和卡时。</td><td>0.000128</td></tr>
 <tr><td>项目存储</td><td>两个 UTC 日最后一次实占均为 64 MiB。64 / 1024 × 2 × 0.03 元每 GiB·日。</td><td>0.003750</td></tr>
-<tr><td>合计</td><td>假设无其他成功请求和有效留样。每项均用实际用量计算。</td><td><strong>0.123878</strong></td></tr>
+<tr><td>合计</td><td>教学试算已包含待复核的 0.000128 元。保留原始流水，等待人工复核交付，尚未确认实际收费。</td><td><strong>0.123878</strong></td></tr>
 </tbody></table></div>
 <h3>为什么分配量可能大于计费量</h3>
 <ul>
 <li><strong>CPU 和 GPU</strong> 采用有效顶层作业分配。作业须正常完成、退出码为 0:0、无暂停且时间一致。按集群与数据库索引去重，跨月按秒切分，失败或未完成记录暂不计入。</li>
-<li><strong>AI</strong> 按请求进入网关时的 UTC 月份和最终用量记账。关联 AI 明细的作业仍显示分配核秒与卡秒，计算费予以剔除。仅按 <code>portal-ai</code> 前缀或 <code>webui</code>、<code>lab-ai</code> 名称识别、缺少明细的作业暂缓并需人工复核。拒绝及上游中断且未取得完整统计的请求显示零费。</li>
+<li><strong>AI</strong> 按请求进入网关时的 UTC 月份和最终用量记账。正常完成的推理作业保留分配秒数，免收关联核时和卡时。若只凭 <code>portal-ai</code> 前缀或 <code>webui</code>、<code>lab-ai</code> 名称识别，缺少用量明细时暂缓计算费，另行核查。被拒绝或上游中断且未取得完整统计的请求显示零费。</li>
 <li><strong>存储</strong> 由平台约每 5 分钟留样，每个 UTC 日只保留每组最后一笔有效 XFS 实占。当天会更新，缺样日期不补算。CSV 中最近实占字节与硬限额分列，只有实占参与计算。留样库位于 <code>/var/lib/hpc-portal/usage</code>。</li>
 </ul>
-<pre><code>m=$(date -u +%Y-%m)
+<pre><code># 仅限已启用 AI 的本机运维终端 Shell.cmd。网页 admin 身份不授予 Shell 权限。
+# 先按第 01 节确认 id -un 为 trainee，hostname 为 control。
+m=$(date -u +%Y-%m)
 lab-ai bill "$m" brain
 lab-ai detail "$m" brain
 lab-storage quota brain
-sacct -nPX -a -A brain -S "$m-01T00:00:00" -o JobIDRaw,DBIndex,User,JobName,ElapsedRaw,AllocCPUS,AllocTRES,State,ExitCode</code></pre>
-<div class="ok"><strong>对账顺序　</strong>先核账期、组和 Linux 用户名，再核作业号及终态，最后查金额。旧 CPU 月报只计算核时，按组取整到分。统一试算剔除 AI 重复资源并按行保留九位小数。出现差异先对比口径与秒数，不把两张账单直接相加。</div>
+TZ=UTC sacct -nPX -D --local -a -A brain -S "$m-01T00:00:00" -o JobIDRaw,DBIndex,User,JobName,ElapsedRaw,AllocCPUS,AllocTRES,State,ExitCode,NodeList
+
+# lab-ai-audit YYYY-MM 只读核对该 UTC 月份全部课题组的 AI 流水、个人月账和关联主作业。
+# 审计范围不随网页筛选变化，不核算 CPU、GPU 或存储费用。
+audit_rc=0
+lab-ai-audit "$m" || audit_rc=$?
+printf 'AI 审计退出码 %s\n' "$audit_rc"</code></pre>
+<div class="ok"><strong>读懂审计结果　</strong><code>0 PASS</code> 表示本月已有记录核对一致。<code>3 REVIEW</code> 表示账目一致，但有交付待复核。按明细号、作业号、用户和 UTC 时间核对原始流水、作业输出及用户收取情况，保留证据交人工复核。<code>1</code> 表示读取或核对未通过，先查报错及在途请求。<code>2</code> 请检查主机与终端身份。统一试算按行保留九位小数，旧 CPU 月报按组取整到分，两份报告不能相加。</div>
 </section>
 
 <section id="denied">

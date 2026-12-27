@@ -1,5 +1,6 @@
 #!/bin/bash
 # 只读核对 UTC 月度 AI 明细、按人账单和 Slurm 顶层作业。
+# 0 全部一致，1 对账失败，2 运行环境错误，3 账目一致但交付待人工复核。
 set -euo pipefail
 export TZ=UTC LC_ALL=C.UTF-8
 [[ "$(id -un)" == trainee && "$(hostname)" == control ]] || {
@@ -40,6 +41,13 @@ def account(row):
           f'课题组和用户名不匹配。{group}/{user}')
     return group, user
 
+def single_gpu(tres):
+    fields = [s.split('=',1) for s in tres.split(',') if s.startswith(('gres/gpu=', 'gres/gpu:'))]
+    return ([p for p in fields if p[0]=='gres/gpu']==[['gres/gpu','1']] and
+            len({p[0] for p in fields})==len(fields) and
+            all(len(p)==2 and p[1].isdigit() for p in fields) and
+            (len(fields)==1 or sum(int(p[1]) for p in fields if p[0]!='gres/gpu')==1))
+
 def allocations(job_ids):
     # -X 排除 .batch、.extern 和步骤行。给 SlurmDBD 一点时间写入最终状态。
     records = {}
@@ -51,7 +59,7 @@ def allocations(job_ids):
             time.sleep(1)
         for start in range(0, len(pending), 100):
             batch = pending[start:start+100]
-            data = read('sacct', '-nPX', '-j', ','.join(batch), '-o',
+            data = read('sacct', '-nPX', '-D', '--local', '-j', ','.join(batch), '-o',
                         'JobIDRaw,User,Account,State,NodeList,AllocTRES,ExitCode,Cluster')
             seen = set()
             for line in data.splitlines():
@@ -103,15 +111,16 @@ check(not zero['running'], '仍有推理进行中，请等其结束后重查。'
 if not requests['slurm'] or not requests['webui']:
     print('提醒：本月尚未覆盖两种入口，以下仅核对已存在的实际记录。')
 jobs = allocations({r['job_id'] for r in success})
-print('明细号|UTC时间|入口|作业号|用户|课题组|节点|GPU分配|状态|退出码|输入|输出|金额（元）')
+review = []
 for r in success:
     j, user, group, state, node, tres, code, cluster = jobs[r['job_id']]
     check(cluster=='hpc-lab' and (group,user)==account(r) and node=='c01' and
-          state=='COMPLETED' and code=='0:0' and 'gres/gpu=1' in tres.split(','),
-          f"明细 #{r['id']} 与主作业不符。期望 {r['user']}/{r['project']} c01 单卡正常完成，实测 "
+          single_gpu(tres) and code=='0:0' and state in ('COMPLETED','TIMEOUT'),
+          f"明细 #{r['id']} 与主作业不符。期望 {r['user']}/{r['project']} c01 单卡，实测 "
           + '|'.join(jobs[j]))
-    print(r['id'], r['created_utc'], r['source'], j, user, group, node, 'gres/gpu=1',
-          state, code, r['input_tokens'], r['output_tokens'], r['amount_cny'], sep='|')
+    # 网关已记录完整用量。Slurm 超时后不能据此证明客户端收到响应。
+    if state=='TIMEOUT':
+        review.append(r)
 
 seen = set()
 for row in csv.DictReader(io.StringIO(bill)):
@@ -124,7 +133,22 @@ for row in csv.DictReader(io.StringIO(bill)):
     check(row['amount_cny']==money(expected['amount_micros']), f'个人月账单 {key} 元与微元不符。')
     print('月账单一致', '/'.join(key), row['requests'], '笔', row['tokens'], 'tokens', row['amount_cny'], '元')
 check(seen == {(v['project'],u) for u,v in __import__('json').loads(read('lab-ai','json'))['users'].items()}, '个人月账单未完整覆盖全部教学用户。')
+check(set(totals)<=seen, '成功明细没有对应的个人月账单。')
 amount = sum(v['amount_micros'] for v in totals.values())
+print('类型|明细号|UTC时间|入口|作业号|用户|课题组|节点|GPU分配|状态|退出码|输入|输出|金额（元）')
+for r in success:
+    j, user, group, state, node, tres, code, cluster = jobs[r['job_id']]
+    print('REVIEW' if state=='TIMEOUT' else 'REQUEST', r['id'], r['created_utc'], r['source'],
+          j, user, group, node, 'gres/gpu=1', state, code, r['input_tokens'], r['output_tokens'],
+          r['amount_cny'], sep='|')
+if review:
+    affected = {r['job_id'] for r in review}
+    subtotal = sum(number(r,'amount_micros') for r in review)
+    print('REVIEW ai-crosscheck', month, '网关成功', len(success), '笔，AI 费用合计', money(amount),
+          '元。正常完成', len(jobs)-len(affected), '个主作业，TIMEOUT 0:0', len(affected),
+          '个主作业，待复核', len(review), '笔', money(subtotal), '元，已包含在合计内。')
+    print('保留原账。网关已取得完整用量，Slurm 作业超时。请按明细号和作业号人工复核交付，未确认实际收费，勿重复计费。')
+    sys.exit(3)
 print('PASS ai-crosscheck', month, 'slurm', requests['slurm'], '笔，webui', requests['webui'],
       '笔，匹配', len(jobs), '个 Slurm 主作业，AI 费用合计', money(amount), '元。')
 PY

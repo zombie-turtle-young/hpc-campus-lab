@@ -31,8 +31,10 @@ ENV = dict(PATH='/usr/local/bin:/usr/bin:/bin', TZ='UTC', LANG='C.UTF-8',
            LC_ALL='C.UTF-8', SLURM_TIME_FORMAT=FMT)
 COUNTS = ('jobs', 'cpu_seconds', 'gpu_seconds', 'billed_cpu_seconds',
           'billed_gpu_seconds', 'ai_jobs', 'ai_requests', 'input_tokens',
-          'output_tokens', 'tokens', 'storage_byte_days')
+          'output_tokens', 'tokens', 'storage_byte_days', 'review_requests')
 AMOUNTS = ('cpu_cny', 'gpu_cny', 'storage_cny', 'ai_cny')
+# 复核金额是 AI 费用的子集，仅供展示和汇总，不作为第五项费用相加。
+MONEY_FIELDS = (*AMOUNTS, 'review_cny')
 
 
 def _check(ok, message):
@@ -136,7 +138,7 @@ def _members(groups, user):
 
 def _slurm(engine, month, groups, user, version, rates):
     lo, hi = engine['window'](month)
-    fields = engine['FIELDS'] + ['AllocTRES', 'JobName']
+    fields = engine['FIELDS'] + ['AllocTRES', 'NodeList', 'JobName']
     text = _run('/usr/bin/sacct', '-X', '-D', '--local', '-nP', '-S', lo.strftime(FMT),
                 '-E', hi.strftime(FMT), '-A', ','.join(groups),
                 *(['-u', user] if user else ['-a']), '--format='+','.join(fields))
@@ -168,6 +170,25 @@ def _gpu_count(tres):
     return gpu.get('gres/gpu', sum(gpu.values()))
 
 
+def _timeout_keys(settled, raw):
+    """仅识别本次授权查询内可唯一定位的 c01 单卡超时主作业。"""
+    counts = Counter((r['Account'], r['User'], r['JobIDRaw']) for r in raw.values())
+    keys = set()
+    for item in settled['exceptions']:
+        if (item['reason'], item['state'], item['exit_code']) != ('UNSUCCESSFUL', 'TIMEOUT', '0:0'):
+            continue
+        key = item['account'], item['user'], item['job_id']
+        row = raw[item['db_index']]
+        if counts[key] != 1 or row['NodeList'] != 'c01':
+            continue
+        tres = row['AllocTRES']
+        typed = [p for p in tres.split(',') if p.startswith('gres/gpu:')]
+        if ('gres/gpu=1' in tres.split(',') and _gpu_count(tres)==1 and
+                (not typed or _gpu_count(','.join(typed))==1)):
+            keys.add(key)
+    return keys
+
+
 def _ai_details(month, groups, user):
     for group in groups:
         raw = _run('/usr/local/bin/lab-ai', 'detail', month, group)
@@ -185,11 +206,11 @@ def _ai_details(month, groups, user):
 
 def _empty(group, user, kind='member'):
     return dict(group=group, user=user, kind=kind, **dict.fromkeys(COUNTS, 0),
-                **dict.fromkeys(AMOUNTS, Decimal(0)))
+                **dict.fromkeys(MONEY_FIELDS, Decimal(0)))
 
 
 def _finish(row):
-    for k in AMOUNTS:
+    for k in MONEY_FIELDS:
         row[k] = _money(row[k])
     row['total_cny'] = _money(sum(Decimal(row[k]) for k in AMOUNTS))
     row['storage_gib_days'] = row['storage_byte_days']/GIB
@@ -201,7 +222,7 @@ def _sum(rows, group, user):
     for row in rows:
         for k in COUNTS:
             out[k] += row[k]
-        for k in AMOUNTS:
+        for k in MONEY_FIELDS:
             out[k] += Decimal(row[k])
     return _finish(out)
 
@@ -222,7 +243,8 @@ def report(month, group=None, user=None):
     members = {key: _empty(*key) for key in _members(groups, user)}
 
     def member(g, u):
-        _check(g in groups and MEMBER.fullmatch(u) and (not user or user == u),
+        match = MEMBER.fullmatch(u)
+        _check(g in groups and match and match[1]==g and (not user or user == u),
                '账单包含未登记的成员，请核对账户关联')
         return members.setdefault((g,u), _empty(g,u))
 
@@ -231,6 +253,8 @@ def report(month, group=None, user=None):
         'AI 按网关请求月份的成功明细计费。有关联作业号或名为 webui、lab-ai、以 portal-ai 开头的作业，保留分配秒数，免重复收取核时、卡时。'
     ]
     ai_jobs, ok_jobs = set(), set()
+    timeouts = _timeout_keys(settled, raw)
+    review = []
     nonbillable = 0
     for event in _ai_details(month, groups, user):
         key = _request_key(event)
@@ -239,18 +263,28 @@ def report(month, group=None, user=None):
         amount, inp, out, tokens = (int(event[k]) for k in
             ('amount_micros', 'input_tokens', 'output_tokens', 'tokens'))
         if event['status'] != 'ok':
-            _check(amount == inp == out == tokens == 0, 'AI 非成功请求存在扣费，请复核')
+            _check(amount == inp == out == tokens == Decimal(event['amount_cny']) == 0,
+                   'AI 非成功请求存在扣费，请复核')
             nonbillable += 1
             continue
-        _check(0 <= amount and min(inp,out) >= 0 and tokens == inp+out > 0
+        _check(event['source'] in ('slurm','webui') and re.fullmatch('[1-9][0-9]*',key[2])
+               and re.fullmatch('[1-9][0-9]*',event['id']), 'AI 成功明细缺少有效来源或关联编号')
+        _check(amount == 2*inp+6*out and min(inp,out) >= 0 and tokens == inp+out > 0
                and Decimal(event['amount_cny'])*1_000_000 == amount, 'AI 计量明细无效')
         row = member(*key[:2])
         row['ai_requests'] += 1
         row['input_tokens'] += inp
         row['output_tokens'] += out
         row['tokens'] += tokens
-        row['ai_cny'] += Decimal(amount)/1_000_000
-        ok_jobs.add(key)
+        fee = Decimal(amount)/1_000_000
+        row['ai_cny'] += fee
+        if key in timeouts:
+            # 只使用已通过成员和账期筛选的明细。一个作业可对应多笔请求。
+            row['review_requests'] += 1
+            row['review_cny'] += fee
+            review.append((event['id'], key, amount))
+        else:
+            ok_jobs.add(key)
 
     # 同一作业跨月时，相邻月份的 AI 记录只用于识别，费用仍归请求发生月。
     other_months = {r[k][:7] for r in settled['jobs'] for k in ('start_utc','end_utc')
@@ -285,7 +319,11 @@ def report(month, group=None, user=None):
         rows.append(_finish(row))
     if settled['exceptions']:
         counts = Counter(item['explanation'] for item in settled['exceptions'])
-        notes.append('Slurm 未计费记录。' + '，'.join(f'{k} {n} 条' for k,n in counts.items()))
+        notes.append('Slurm 未计核时、卡时的记录。' + '，'.join(f'{k} {n} 条' for k,n in counts.items()))
+    for event_id, (g, u, jid), amount in review:
+        notes.append(f'REVIEW {g}/{u} 明细 #{event_id} 作业 {jid} TIMEOUT 0:0。'
+                     f'网关用量已计入 AI 教学试算 {_money(Decimal(amount)/1_000_000)} 元，'
+                     '不另计核时、卡时。保留原账，交付待人工复核，未确认实际收费。')
     if nonbillable:
         notes.append(f'AI 非成功请求 {nonbillable} 笔，均为零费用。')
     if unverified:
@@ -324,11 +362,12 @@ def csv_text(report):
     fields = ('group','user','jobs','cpu_seconds','gpu_seconds','billed_cpu_seconds',
               'billed_gpu_seconds','ai_jobs','ai_requests','input_tokens','output_tokens','tokens',
               'storage_days','storage_sample_utc','storage_used_bytes','storage_quota_bytes',
-              'storage_gib_days', *AMOUNTS,'total_cny')
+              'storage_gib_days', *AMOUNTS,'review_requests','review_cny','total_cny')
     writer.writerow(['账期（UTC）','行类型','项目','用户','有效作业数','分配核秒','分配卡秒',
                      '计费核秒','计费卡秒','AI 作业数','成功请求数','输入 token','输出 token','总 token',
                      '留样天数','最近采集（UTC）','最近实占字节','硬限额字节','实占 GiB·日',
-                     'CPU（元）','GPU（元）','存储（元）','AI（元）','合计（元）'])
+                     'CPU（元）','GPU（元）','存储（元）','AI（元）',
+                     '待复核 AI 请求数','待复核 AI（元，已计入试算）','合计（元）'])
     def add(kind, row):
         writer.writerow([report['month'], kind, *(row.get(k, '') for k in fields)])
     for row in report['rows']:
