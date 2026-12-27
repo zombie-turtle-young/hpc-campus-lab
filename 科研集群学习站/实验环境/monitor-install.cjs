@@ -3,12 +3,12 @@ const fs = require('node:fs')
 const path = require('node:path')
 const cp = require('node:child_process')
 const {artifacts, prepareSync} = require('../../tools/prepare-deps.cjs')
-const {assertInstance, checkedWSL} = require('../../tools/instance.cjs')
+const {distro, assertInstance, checkedWSL} = require('../../tools/instance.cjs')
 
 function install(coreOnly=false, prepared=false) {
   if (process.platform !== 'win32') throw Error('需要 Windows 和 WSL 2')
   assertInstance()
-  const args = ['-d','HPC-Lab','-u','root','--cd','/','--exec','/bin/bash','-euc']
+  const args = ['-d',distro,'-u','root','--cd','/','--exec','/bin/bash','-euc']
   if (!prepared) prepareSync({only:'monitor'})
   for (const item of artifacts('monitor')) {
     const name = path.basename(item.file).split(/[-.]/)[0]
@@ -24,7 +24,7 @@ function install(coreOnly=false, prepared=false) {
     // Only the pinned digest and an allowlisted component enter the shell script.
     const script = [
       'set -o pipefail',
-      'test "$WSL_DISTRO_NAME" = HPC-Lab',
+      'test "$WSL_DISTRO_NAME" = '+distro,
       'install -d -m755 /opt/hpc-monitor',
       'cd /opt/hpc-monitor',
       'tmp=$(mktemp -d /opt/hpc-monitor/.stage-XXXXXXXX)',

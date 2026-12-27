@@ -16,8 +16,10 @@ import json
 d=json.load(open('g03.before'))
 g=d['groups']['brain']
 assert d['users']['brain01']['enabled']
-print('month',d['month'],'balance',g['quota']-g['tokens'])
-assert g['quota']>g['tokens'] and not d['busy'], 'check quota or concurrent call'
+required=512+32  # 本课单条短消息使用网关的最小上下文，加上输出上限。
+print('month',d['month'],'remaining',g['remaining'],'required',required)
+assert g['remaining']>=required, '脑组剩余额度不足 544，请用 lab-ai quota brain 核对，暂缓提交'
+assert not d['busy'], '推理槽位正忙，待释放后再提交'
 PY
 )
 (

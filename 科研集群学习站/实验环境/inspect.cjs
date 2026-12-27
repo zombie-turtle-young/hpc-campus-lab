@@ -11,9 +11,9 @@ printf '\\n---JSON---\\n'
 cat "$file"
 exit "$rc"
 `
-const {checkedWSL}=require('../../tools/instance.cjs')
+const {distro,checkedWSL}=require('../../tools/instance.cjs')
 function main(){
- const res=cp.spawnSync(checkedWSL(),['-d','HPC-Lab','-u','root','--cd','/','--exec','/usr/local/sbin/hpc-lab','run'],{input,encoding:'utf8',maxBuffer:8*1024*1024,windowsHide:true,timeout:105000})
+ const res=cp.spawnSync(checkedWSL(),['-d',distro,'-u','root','--cd','/','--exec','/usr/local/sbin/hpc-lab','run'],{input,encoding:'utf8',maxBuffer:8*1024*1024,windowsHide:true,timeout:105000})
  const [text,body]=(res.stdout||'').replaceAll('\r','').split('\n---JSON---\n')
  console.log(text)
  if(!body){console.error('无法保存本次巡检。请检查 Logs.cmd 和 lab-monitor status。');process.exit(2)}

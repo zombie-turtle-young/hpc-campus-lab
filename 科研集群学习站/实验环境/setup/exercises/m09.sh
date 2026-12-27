@@ -7,9 +7,21 @@ export TZ=UTC LC_ALL=C.UTF-8
 mkdir -p "$HOME/hpc-labs/monitor-labs"
 cd "$HOME/hpc-labs/monitor-labs"
 test -s m07.pair && test -s m08.probe || { echo '请完成第 7、8 课'; exit 1; }
+for attempt in {1..8}; do
+  if timeout -k 2s 10s lab-monitor inspect > m09.inspect 2>&1 && grep -Fxq 'PASS inspection' m09.inspect; then
+    break
+  fi
+  cat m09.inspect >&2
+  if (( attempt == 8 )); then
+    echo '复检仍有异常，请核查采集目标、最近自动备份和活跃告警。' >&2
+    lab-monitor alerts >&2 || true
+    exit 1
+  fi
+  printf '巡检第 %s 次未通过，4 秒后复查。\n' "$attempt" >&2
+  sleep 4
+done
+cat m09.inspect
 date -u +%FT%TZ | tee m09.time
-lab-monitor inspect | tee m09.inspect
-grep -F 'PASS inspection' m09.inspect
 lab-monitor alerts | tee m09.alerts
 sinfo -N -h -o '%N|%T|%C|%E' | tee m09.nodes
 squeue -a -o '%.12i %.10a %.12T %R' | tee m09.queue

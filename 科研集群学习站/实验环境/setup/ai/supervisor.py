@@ -2,7 +2,7 @@
 """Local AI teaching stack. Started only in HPC-Lab's private controller."""
 import os,sys,time,signal,subprocess as sp,json,socket,struct,threading,socketserver,pwd,re,http.client,traceback,datetime
 from pathlib import Path
-import select
+import select,stat,tempfile
 RUN=Path('/run')
 ETC=Path('/etc/hpc-ai')
 LIB=Path('/usr/local/lib/hpc-ai')
@@ -13,8 +13,7 @@ AUTH=RUN/'hpc-ai-check.sock'
 LOG=Path('/var/log/hpc-ai')
 MODEL='qwen2.5:3b'
 BASE=dict(PATH='/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/lib/wsl/lib',LANG='C.UTF-8',LC_ALL='C.UTF-8',TZ='UTC',PYTHONNOUSERSITE='1',PYTHONUNBUFFERED='1')
-AI_UID=pwd.getpwnam('hpcai').pw_uid
-TRAINEE=pwd.getpwnam('trainee').pw_uid
+AI_UID=TRAINEE=None
 drill=0
 deadline={}
 children={}
@@ -146,31 +145,114 @@ def spawn(name,cmd,env=None,role=None,cwd='/',delay=10):
     with open(LOG/(name+'.log'),'ab') as out:
         children[name]=sp.Popen(cmd,cwd=cwd,env=dict(BASE,**(env or {})),stdin=sp.DEVNULL,stdout=out,stderr=out,start_new_session=True,**cfg)
     print('START',name,flush=True)
+MEMBERS=('brain01','brain02','signal01','signal02')
+
+def private_text(file):
+    """Only the current instance's private files, created by its service owner."""
+    parent=file.parent.lstat()
+    if not stat.S_ISDIR(parent.st_mode) or parent.st_uid!=os.geteuid() or parent.st_mode & 0o022:
+        raise RuntimeError('Unsafe account directory')
+    flags=os.O_RDONLY|os.O_CLOEXEC|os.O_NOFOLLOW|os.O_NONBLOCK
+    with os.fdopen(os.open(file,flags),'rb') as stream:
+        st=os.fstat(stream.fileno())
+        if (not stat.S_ISREG(st.st_mode) or st.st_uid!=os.geteuid() or st.st_nlink!=1
+                or stat.S_IMODE(st.st_mode)!=0o600 or st.st_size>65536):
+            raise RuntimeError('Unsafe account file')
+        return stream.read(65537).decode('utf-8')
+
 def accounts():
-    return json.loads(secret('accounts.json'))
+    values=json.loads(private_text(ETC/'accounts.json'))
+    if not isinstance(values,dict) or any(not isinstance(values.get(n),str) or not values[n]
+                                         for n in ('admin',*MEMBERS)):
+        raise RuntimeError('Incomplete local accounts')
+    return values
+
+def web_directory(token):
+    # Open WebUI 0.14.3 returns both active AND archived users without the filter.
+    # Never treat a failed login, timeout or incomplete page as proof of absence.
+    rows={}
+    page=1
+    expected=None
+    while True:
+        result=request(18745, f'/api/v1/users/?page={page}',token=token)
+        total=result['total']
+        if type(total) is not int or total<1 or total>10000 or (expected is not None and total!=expected):
+            raise RuntimeError('Unstable WebUI directory')
+        expected=total
+        if not result['users']:raise RuntimeError('Incomplete WebUI directory')
+        for row in result['users']:
+            email=row['email'].casefold()
+            if not email or email in rows or not row.get('id'):
+                raise RuntimeError('Ambiguous WebUI directory')
+            rows[email]=row
+        if len(rows)>total:raise RuntimeError('Invalid WebUI directory')
+        if len(rows)==total:break
+        page+=1
+    for name in ('admin',*MEMBERS):
+        previous=rows.get(name+'@hpc.lab')
+        if previous is None and name!='admin':continue
+        if (not previous or previous.get('role')!=('admin' if name=='admin' else 'user')
+                or previous.get('archived_at') is not None):
+            raise RuntimeError('Existing WebUI role or archive status differs')
+    return rows
+
+def mark_ready(ready):
+    fd,name=tempfile.mkstemp(dir=ready.parent,prefix='.accounts-ready-')
+    try:
+        with os.fdopen(fd,'wb') as f:
+            os.fchmod(f.fileno(),0o600)
+            f.write(b'OK\n')
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(name,ready)
+        directory=os.open(ready.parent,os.O_DIRECTORY|os.O_NOFOLLOW|os.O_RDONLY)
+        try:os.fsync(directory)
+        finally:os.close(directory)
+        if private_text(ready)!='OK\n':raise RuntimeError('Invalid account marker')
+    finally:
+        Path(name).unlink(missing_ok=True)
+
 def setup_web():
     ready=ETC/'accounts.ready'
-    if ready.exists():return True
     try:
+        try:marker=private_text(ready)
+        except FileNotFoundError:marker=''
+        if marker=='OK\n':return True
+        if marker not in ('','O','OK'):raise RuntimeError('Unexpected account marker')
         logins=accounts()
         def sign(n):
             return request(18745,'/api/v1/auths/signin',dict(email=n+'@hpc.lab',password=logins[n]))['token']
         token=sign('admin')
-        for name in ('brain01','brain02','signal01','signal02'):
-            try:sign(name)
-            except Exception:
-                request(18745,'/api/v1/auths/add',dict(name=name,email=name+'@hpc.lab',password=logins[name],role='user'),token,15)
-                sign(name)
+        rows=web_directory(token)
+        for name in MEMBERS:
+            if name+'@hpc.lab' in rows:continue
+            request(18745,'/api/v1/auths/add',dict(name=name,email=name+'@hpc.lab',password=logins[name],role='user'),token,15)
+            sign(name)
+        # The grant initializer re-reads user IDs and validates the final exact
+        # grant set. Refuse to replace an existing, different set on recovery.
+        def bootstrap_request(port,path,*args,**kwargs):
+            if path=='/api/v1/models/model/access/update':
+                current=request(port,'/api/v1/models/all',token=token)
+                if any(row['id']==MODEL and row.get('access_grants') for row in current):
+                    raise RuntimeError('Preserving existing WebUI grants')
+            return request(port,path,*args,**kwargs)
         import runpy
-        runpy.run_path(str(LIB/'web-access.py'))['provision'](request,token,logins,MODEL)
-        ready.write_text('OK\n')
+        provision=runpy.run_path(str(LIB/'web-access.py'))['provision']
+        if provision(bootstrap_request,token,logins,MODEL) is not True:
+            raise RuntimeError('WebUI grants not confirmed')
+        mark_ready(ready)
         print('USERS_READY',flush=True)
         return True
     except Exception as e:
-        print('Accounts waiting',type(e).__name__,str(e)[:28] if isinstance(e,RuntimeError) else '',flush=True)
+        # Do not log HTTP bodies, emails, tokens, passwords or upstream exception details.
+        reason=str(e) if isinstance(e,RuntimeError) and re.fullmatch(r'HTTP [0-9]{3}',str(e)) else type(e).__name__
+        print('Accounts waiting',reason,flush=True)
         return False
 def serve():
+    global AI_UID,TRAINEE
     assert os.getuid()==0 and os.uname().nodename=='control' and not os.path.samefile('/proc/self/ns/net','/proc/1/ns/net')
+    AI_UID=pwd.getpwnam('hpcai').pw_uid
+    TRAINEE=pwd.getpwnam('trainee').pw_uid
     os.umask(0o077)
     AUTH.unlink(missing_ok=True)
     with socketserver.ThreadingUnixStreamServer(str(AUTH),Guard) as guard:
@@ -187,21 +269,22 @@ def serve():
                     conf=json.loads((LIB/'web.json').read_text())
                     conf.update(WEBUI_SECRET_KEY=secret('web.key'),OPENAI_API_KEY=secret('meter.key'),WEBUI_ADMIN_EMAIL='admin@hpc.lab',WEBUI_ADMIN_PASSWORD=accounts()['admin'],HOME=str(VAR/'webui'),DATA_DIR=str(VAR/'webui/data'))
                     spawn('webui',[str(OPT/'web/bin/python'),'-I','-m','uvicorn','open_webui.main:app','--host','127.0.0.1','--port','18745','--no-access-log','--no-proxy-headers'],conf,'hpcweb',str(VAR/'webui'),30)
-                if up(18745) and setup_web():spawn('proxy',py+['proxy'])
+                if running('webui') and up(18745) and setup_web():spawn('proxy',py+['proxy'])
             try:snapshot()
             except Exception as e:print('Probe',type(e).__name__,flush=True)
             time.sleep(2.5)
 def done(*_):raise SystemExit()
-signal.signal(signal.SIGTERM,done)
-try:serve()
-finally:
-    for c in children.values():
-        if c.poll() is None:
-            try:os.killpg(c.pid,signal.SIGTERM)
-            except ProcessLookupError:pass
-    end=time.monotonic()+7
-    for c in children.values():
-        try:c.wait(max(0.1,end-time.monotonic()))
-        except sp.TimeoutExpired:
-            try:os.killpg(c.pid,signal.SIGKILL)
-            except ProcessLookupError:pass
+if __name__=='__main__':
+    signal.signal(signal.SIGTERM,done)
+    try:serve()
+    finally:
+        for c in children.values():
+            if c.poll() is None:
+                try:os.killpg(c.pid,signal.SIGTERM)
+                except ProcessLookupError:pass
+        end=time.monotonic()+7
+        for c in children.values():
+            try:c.wait(max(0.1,end-time.monotonic()))
+            except sp.TimeoutExpired:
+                try:os.killpg(c.pid,signal.SIGKILL)
+                except ProcessLookupError:pass

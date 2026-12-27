@@ -337,7 +337,8 @@ class Meter:
                        failure.code if failure else 'running')).lastrowid
         if failure:raise failure
         payload=dict(model=self.model,messages=data,options=dict(num_ctx=context,
-                       num_predict=max_tokens,temperature=temperature),keep_alive='5m')
+                       num_predict=max_tokens,temperature=temperature),
+                       keep_alive='30s' if Path('/etc/hpc-lab/isolated').exists() else '5m')
         lease=None
         try:
             if source=='webui':

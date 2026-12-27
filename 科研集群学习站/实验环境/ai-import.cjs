@@ -2,12 +2,12 @@
 // Import verified Linux runtime and model without enabling Windows automount in the lab.
 const cp=require('node:child_process'),fs=require('node:fs'),p=require('node:path'),crypto=require('node:crypto')
 const dir=p.resolve(__dirname,'../../HPC-Lab/ai-cache')
-const {assertInstance,checkedWSL}=require('../../tools/instance.cjs')
-const args=['-d','HPC-Lab','-u','root','--cd','/','--exec','bash','-ec']
+const {distro,assertInstance,checkedWSL}=require('../../tools/instance.cjs')
+const args=['-d',distro,'-u','root','--cd','/','--exec','bash','-ec']
 function run(cmd,src){
  const fd=src?fs.openSync(src,'r'):null
  try{
- const r=cp.spawnSync(checkedWSL(),[...args,'test "$WSL_DISTRO_NAME" = HPC-Lab; umask 022; '+cmd],{windowsHide:true,stdio:[fd??'ignore','inherit','inherit'],timeout:900000})
+ const r=cp.spawnSync(checkedWSL(),[...args,'test "$WSL_DISTRO_NAME" = '+distro+'; umask 022; '+cmd],{windowsHide:true,stdio:[fd??'ignore','inherit','inherit'],timeout:900000})
  if(r.status!==0)throw Error('Import failed. Check logs and local disk.')
  }finally{if(fd!=null)fs.closeSync(fd)}
 }

@@ -2,7 +2,7 @@
 # Run only during the dedicated Ubuntu Base 24.04 amd64 import.
 set -euo pipefail
 test "$(id -u)" = 0
-test "$WSL_DISTRO_NAME" = HPC-Lab
+[[ "$WSL_DISTRO_NAME" = HPC-Lab || "$WSL_DISTRO_NAME" = HPC-Lab-ReleaseTest ]]
 test "$(dpkg --print-architecture)" = amd64
 source /etc/os-release
 test "$ID" = ubuntu && test "$VERSION_CODENAME" = noble || exit 1

@@ -1817,9 +1817,9 @@ window.HPC_LESSONS = [
       },
       {
         "title": "执行整套巡检并检查活跃告警",
-        "why": "把快捷命令输出与原始命令交叉核对。若本轮发现 WARN，先看是哪项异常，再决定能否交班。",
-        "expect": "健康基线应看到 PASS inspection 和 PASS m02。出现 WARN 时保留 m02.inspect，解决异常后再复查。",
-        "code": "(\nset -euo pipefail\numask 077\nexport TZ=UTC LC_ALL=C.UTF-8\nmkdir -p \"$HOME/hpc-labs/monitor-labs\"\ncd \"$HOME/hpc-labs/monitor-labs\"\nrc=0\nlab-monitor inspect > m02.inspect 2>&1 || rc=$?\ncat m02.inspect\nlab-monitor alerts | tee m02.alerts\nprintf 'inspection exit=%s\\n' \"$rc\"\ntest \"$rc\" -eq 0\ngrep -F 'PASS inspection' m02.inspect\necho PASS m02\n)"
+        "why": "把快捷命令输出与原始命令交叉核对。若本轮发现 WARN，先看是哪项异常，再决定能否交班。 启动后首次抓取、自动备份和告警恢复可能尚未结束。每次巡检限时 10 秒，未通过时等 4 秒，最多检查 8 次。",
+        "expect": "健康基线应看到 PASS inspection 和 PASS m02。出现 WARN 时保留 m02.inspect，解决异常后再复查。 若持续未通过，查看 m02.inspect 和 lab-monitor alerts，核对采集目标与最近备份。已启用 AI 时再查 lab-gpu status。",
+        "code": "(\nset -euo pipefail\numask 077\nexport TZ=UTC LC_ALL=C.UTF-8\nmkdir -p \"$HOME/hpc-labs/monitor-labs\"\ncd \"$HOME/hpc-labs/monitor-labs\"\nfor attempt in {1..8}; do\n  if timeout -k 2s 10s lab-monitor inspect > m02.inspect 2>&1 && grep -Fxq 'PASS inspection' m02.inspect; then\n    break\n  fi\n  cat m02.inspect >&2\n  if (( attempt == 8 )); then\n    echo '复检仍有异常，请核查采集目标、最近自动备份和活跃告警。' >&2\n    lab-monitor alerts >&2 || true\n    exit 1\n  fi\n  printf '巡检第 %s 次未通过，4 秒后复查。\\n' \"$attempt\" >&2\n  sleep 4\ndone\ncat m02.inspect\nlab-monitor alerts | tee m02.alerts\necho PASS m02\n)"
       }
     ],
     "faults": [
@@ -2085,9 +2085,9 @@ window.HPC_LESSONS = [
     "steps": [
       {
         "title": "恢复后重新巡检",
-        "why": "第 7、8 课做完后先查当前状态。演练期间的故障历史要保留，当前活跃告警需要单独判读。",
-        "expect": "看到 PASS inspection，节点无异常排空，检查是否存在未处置的其他告警。任何异常都应列入待办，先排查再生成正常交接包。",
-        "code": "(\nset -euo pipefail\numask 077\nexport TZ=UTC LC_ALL=C.UTF-8\nmkdir -p \"$HOME/hpc-labs/monitor-labs\"\ncd \"$HOME/hpc-labs/monitor-labs\"\ntest -s m07.pair && test -s m08.probe || { echo '请完成第 7、8 课'; exit 1; }\ndate -u +%FT%TZ | tee m09.time\nlab-monitor inspect | tee m09.inspect\ngrep -F 'PASS inspection' m09.inspect\nlab-monitor alerts | tee m09.alerts\nsinfo -N -h -o '%N|%T|%C|%E' | tee m09.nodes\nsqueue -a -o '%.12i %.10a %.12T %R' | tee m09.queue\n)"
+        "why": "第 7、8 课做完后先查当前状态。演练期间的故障历史要保留，当前活跃告警需要单独判读。 启动后首次抓取、自动备份和告警恢复可能尚未结束。每次巡检限时 10 秒，未通过时等 4 秒，最多检查 8 次。",
+        "expect": "看到 PASS inspection，节点无异常排空，检查是否存在未处置的其他告警。任何异常都应列入待办，先排查再生成正常交接包。 若持续未通过，查看 m09.inspect 和 lab-monitor alerts，核对采集目标与最近备份。已启用 AI 时再查 lab-gpu status。",
+        "code": "(\nset -euo pipefail\numask 077\nexport TZ=UTC LC_ALL=C.UTF-8\nmkdir -p \"$HOME/hpc-labs/monitor-labs\"\ncd \"$HOME/hpc-labs/monitor-labs\"\ntest -s m07.pair && test -s m08.probe || { echo '请完成第 7、8 课'; exit 1; }\nfor attempt in {1..8}; do\n  if timeout -k 2s 10s lab-monitor inspect > m09.inspect 2>&1 && grep -Fxq 'PASS inspection' m09.inspect; then\n    break\n  fi\n  cat m09.inspect >&2\n  if (( attempt == 8 )); then\n    echo '复检仍有异常，请核查采集目标、最近自动备份和活跃告警。' >&2\n    lab-monitor alerts >&2 || true\n    exit 1\n  fi\n  printf '巡检第 %s 次未通过，4 秒后复查。\\n' \"$attempt\" >&2\n  sleep 4\ndone\ncat m09.inspect\ndate -u +%FT%TZ | tee m09.time\nlab-monitor alerts | tee m09.alerts\nsinfo -N -h -o '%N|%T|%C|%E' | tee m09.nodes\nsqueue -a -o '%.12i %.10a %.12T %R' | tee m09.queue\n)"
       },
       {
         "title": "按本轮时间和指纹生成交接摘要",
@@ -2608,9 +2608,9 @@ window.HPC_LESSONS = [
     "steps": [
       {
         "title": "保存调用前的账户状态",
-        "why": "先核实用户是否有权调用、剩余额度及全局许可证状态，记录将要增加的用量基线。",
-        "expect": "brain01 已启用，脑组额度有剩余，网关空闲。余额还要能容纳本次输入与输出预留。",
-        "code": "(\nset -euo pipefail\numask 077\nexport TZ=UTC LC_ALL=C.UTF-8\ntest \"$(id -un)\" = trainee\ntest \"$(hostname)\" = control\nmkdir -p \"$HOME/hpc-labs/ai-labs\"\ncd \"$HOME/hpc-labs/ai-labs\"\nlab-as brain01 id\nscontrol show licenses\nlab-ai json > g03.before\npython3 - <<'PY'\nimport json\nd=json.load(open('g03.before'))\ng=d['groups']['brain']\nassert d['users']['brain01']['enabled']\nprint('month',d['month'],'balance',g['quota']-g['tokens'])\nassert g['quota']>g['tokens'] and not d['busy'], 'check quota or concurrent call'\nPY\n)"
+        "why": "本课只发送一条短消息。计量网关需要至少 512 个上下文 token，另预留 32 个输出 token。按实际用量计费。",
+        "expect": "brain01 已启用，脑组 remaining 至少为 544，网关空闲。余额不足请运行 lab-ai quota brain，核实当月用量并按流程申请调整。",
+        "code": "(\nset -euo pipefail\numask 077\nexport TZ=UTC LC_ALL=C.UTF-8\ntest \"$(id -un)\" = trainee\ntest \"$(hostname)\" = control\nmkdir -p \"$HOME/hpc-labs/ai-labs\"\ncd \"$HOME/hpc-labs/ai-labs\"\nlab-as brain01 id\nscontrol show licenses\nlab-ai json > g03.before\npython3 - <<'PY'\nimport json\nd=json.load(open('g03.before'))\ng=d['groups']['brain']\nassert d['users']['brain01']['enabled']\nrequired=512+32  # 本课单条短消息使用网关的最小上下文，加上输出上限。\nprint('month',d['month'],'remaining',g['remaining'],'required',required)\nassert g['remaining']>=required, '脑组剩余额度不足 544，请用 lab-ai quota brain 核对，暂缓提交'\nassert not d['busy'], '推理槽位正忙，待释放后再提交'\nPY\n)"
       },
       {
         "title": "同时申请 GPU 和许可，发起推理",
@@ -2643,27 +2643,27 @@ window.HPC_LESSONS = [
     "title": "用 Open WebUI 交叉验证模型入口",
     "goal": "核实 WebUI 与计量网关的探测状态，再用教学成员完成一轮浏览器对话，对比命令行看到的计费记录。",
     "explain": "WebUI 将成员身份交给网关。网关以同名 Linux 成员和所属课题组提交名为 webui 的 srun 作业，同时申请 --gres=gpu:1 和 --licenses=ollama:1。成功后按 job_id 关联 Slurm 记录，按 id 逐笔核对 token。若资源繁忙返回 BUSY，等资源释放再操作。",
-    "boundary": "命令验收只覆盖服务状态，完整练习还需要在浏览器里手动对话。凭据只在本机 AI-Accounts.cmd 窗口查看。严禁把密码粘到终端、对话、截图或交班材料中。",
-    "note": "关闭浏览器或 CLI 窗口后，服务仍可能完成请求并计量。重试前先核对明细。上游统计不完整时记为 UPSTREAM，模型费用为零。",
-    "deliverable": "交付 g04.services、g04.previous.csv、g04.current.csv。另记下手动对话是否成功、来源、账号和用量。不提交提示词、回答内容或凭据。",
+    "boundary": "lab-verify g04 连续执行三步，报告 PASS g04 只表示命令行检查通过。完成浏览器实操请逐段执行，并在第 2 步和第 3 步之间发送消息。凭据只在本机 AI-Accounts.cmd 窗口查看，严禁复制到终端、对话、截图或交班材料中。",
+    "note": "重新执行第 2 步或 lab-verify g04 会覆盖发送前的基线。等待回复时请保留终端。关闭浏览器后服务仍可能完成请求并计量，重试前先核对明细。",
+    "deliverable": "保留 g04.services、g04.month、g04.previous.csv、g04.current.csv。记录是否出现 PASS g04-webui、对应作业号、用量及手动复核结果。没有新增对话时标明待验收。不要提交提示词、回答或凭据。",
     "steps": [
       {
         "title": "确认服务和当前用量",
         "why": "在发送消息之前记录信号组当月用量。先确认项目是否允许使用。",
-        "expect": "三个探测项均为 1。在另一浏览器标签访问本机 Open WebUI 时请保留实训启动窗口。",
-        "code": "(\nset -euo pipefail\numask 077\nexport TZ=UTC LC_ALL=C.UTF-8\ntest \"$(id -un)\" = trainee\ntest \"$(hostname)\" = control\nmkdir -p \"$HOME/hpc-labs/ai-labs\"\ncd \"$HOME/hpc-labs/ai-labs\"\nlab-gpu json > g04.services\nlab-ai json > g04.before\npython3 - <<'PY'\nimport json\nd=json.load(open('g04.services'))\nfor k in ('webui','gateway','ollama'):\n    print(k,d['services'].get(k))\n    assert d['services'].get(k)==1\nm=json.load(open('g04.before'))\nprint(m['month'],m['groups']['signal'])\nPY\n)"
+        "expect": "三个服务探测项均为 1。确认 signal01 已启用且槽位空闲。短问题采用默认输出上限 128 时，至少要留 640 个 token。更长的对话可能需要更多额度。",
+        "code": "(\nset -euo pipefail\numask 077\nexport TZ=UTC LC_ALL=C.UTF-8\ntest \"$(id -un)\" = trainee\ntest \"$(hostname)\" = control\nmkdir -p \"$HOME/hpc-labs/ai-labs\"\ncd \"$HOME/hpc-labs/ai-labs\"\nlab-gpu json > g04.services\nlab-ai json > g04.before\npython3 - <<'PY'\nimport json\nd=json.load(open('g04.services'))\nfor k in ('webui','gateway','ollama'):\n    print(k,d['services'].get(k))\n    assert d['services'].get(k)==1\nm=json.load(open('g04.before'))\nprint(m['month'],m['groups']['signal'])\nif not m['users']['signal01']['enabled'] or m['busy'] or m['groups']['signal']['remaining']<512+128:\n    print('手动对话前请检查 signal01 授权、槽位和余额。默认输出上限 128 时短问句至少需 640 个 token。')\nPY\n)"
       },
       {
-        "title": "记录基线并发送合成问题",
+        "title": "先记录基线，再到浏览器发送合成问题",
         "why": "先执行本段命令保留基线。随后在学习站目录双击 AI-Accounts.cmd，查看 signal01 的教学登录信息。在本机打开 Open WebUI，选择本地模型，在新会话发送「只用两个汉字回答，海水常见的颜色是什么？」等回复结束再继续。",
-        "expect": "命令保留发送前明细。浏览器应返回新文本。若账号已登录为另一成员，先退出，切勿误用管理员身份进行计费测试。",
-        "code": "(\nset -euo pipefail\numask 077\nexport TZ=UTC LC_ALL=C.UTF-8\ntest \"$(id -un)\" = trainee\ntest \"$(hostname)\" = control\nmkdir -p \"$HOME/hpc-labs/ai-labs\"\ncd \"$HOME/hpc-labs/ai-labs\"\nm=$(date -u +%Y-%m)\nlab-ai detail \"$m\" signal > g04.previous.csv\ndate -u +%FT%TZ\nlab-ai usage \"$m\" signal\n)"
+        "expect": "保留 g04.previous.csv 和 g04.month。浏览器应返回新文本。若当前登录的是其他成员，请先退出，换用 signal01 后再发送。",
+        "code": "(\nset -euo pipefail\numask 077\nexport TZ=UTC LC_ALL=C.UTF-8\ntest \"$(id -un)\" = trainee\ntest \"$(hostname)\" = control\nmkdir -p \"$HOME/hpc-labs/ai-labs\"\ncd \"$HOME/hpc-labs/ai-labs\"\nm=$(date -u +%Y-%m)\nlab-ai detail \"$m\" signal > g04.previous.csv\nprintf '%s\\n' \"$m\" > g04.month\ndate -u +%FT%TZ\nlab-ai usage \"$m\" signal\necho '已记录基线。请在 Open WebUI 用 signal01 完成一轮合成对话，再单独运行第 3 步。'\n)"
       },
       {
-        "title": "检查来源、计量和服务复验",
-        "why": "比较同月发送前后的信号组明细，找出真实新增调用。若通过 lab-verify 自动验收而没有在浏览器发消息，会明确显示未观察到新对话。",
-        "expect": "命令通过只确认服务就绪。手动对话后须看到 webui、ok、signal01 和数字作业号。用 lab-as signal01 sacct -X -j 作业号 -o JobID,JobName,Account,State,NodeList,AllocTRES 复核 webui、signal、c01、gres/gpu=1。作业号请换成本次实际数字。最后退出教学账号。",
-        "code": "(\nset -euo pipefail\numask 077\nexport TZ=UTC LC_ALL=C.UTF-8\ntest \"$(id -un)\" = trainee\ntest \"$(hostname)\" = control\nmkdir -p \"$HOME/hpc-labs/ai-labs\"\ncd \"$HOME/hpc-labs/ai-labs\"\nm=$(date -u +%Y-%m)\nlab-ai detail \"$m\" signal > g04.current.csv\nlab-gpu json > g04.recheck\npython3 - <<'PY'\nimport csv,json\ndef rows(n):\n    with open(n,encoding='utf-8-sig',newline='') as f:return list(csv.DictReader(f))\nprior={r['id'] for r in rows('g04.previous.csv')}\nnew=[r for r in rows('g04.current.csv') if r['id'] not in prior and r['user']=='signal01']\nfor r in new:\n    print(*(r[k] for k in ('created_utc','source','status','user','job_id','tokens','amount_cny')))\nweb=[r for r in new if r['source']=='webui' and r['status']=='ok']\nif web:assert all(r['job_id'].isdigit() for r in web), 'Missing Slurm job ID'\nelse:print('No successful WebUI call observed; browser check remains manual.')\ns=json.load(open('g04.recheck'))['services']\nassert s['webui']==s['gateway']==s['ollama']==1\nprint('Service probes OK. Verify browser conversation separately.')\nPY\necho PASS g04\n)"
+        "title": "区分服务就绪和本轮真实推理",
+        "why": "对照同一 UTC 账期的明细。只计入新出现的信号组 signal01 成功对话，核对来源、Slurm 作业号、输入输出 token 和金额。若跨月，先留存原始明细，再从第 1 步开始。",
+        "expect": "PASS g04-services 表示服务在线。PENDING g04-webui 表示对话尚未验收，回复结束后只重跑第 3 步。看到 PASS g04-webui 后，用 lab-as signal01 sacct -X -j 作业号 -o JobID,JobName,Account,State,NodeList,AllocTRES 复核 webui、signal、COMPLETED、c01 和 gres/gpu=1。把作业号替换为本次数字，最后退出教学账号。",
+        "code": "(\nset -euo pipefail\numask 077\nexport TZ=UTC LC_ALL=C.UTF-8\ntest \"$(id -un)\" = trainee\ntest \"$(hostname)\" = control\nmkdir -p \"$HOME/hpc-labs/ai-labs\"\ncd \"$HOME/hpc-labs/ai-labs\"\nm=$(date -u +%Y-%m)\ntest -s g04.previous.csv && test -s g04.month || { echo '请先运行第 2 步保存基线'; exit 1; }\ntest \"$(cat g04.month)\" = \"$m\" || { echo '已跨 UTC 月份。请保留旧明细，并在新账期重新记录基线'; exit 1; }\nlab-ai detail \"$m\" signal > g04.current.csv\nlab-gpu json > g04.recheck\npython3 - <<'PY'\nimport csv,json\ndef rows(n):\n    with open(n,encoding='utf-8-sig',newline='') as f:return list(csv.DictReader(f))\nprior={r['id'] for r in rows('g04.previous.csv')}\ncurrent=rows('g04.current.csv')\nassert prior.issubset({r['id'] for r in current}), '当前明细缺少基线记录，请核对账期和项目'\nnew=[r for r in current if r['id'] not in prior and r['project']=='signal' and r['user']=='signal01']\nfor r in new:\n    print(*(r[k] for k in ('created_utc','source','status','user','job_id','tokens','amount_cny')))\ns=json.load(open('g04.recheck'))['services']\nassert s['webui']==s['gateway']==s['ollama']==1\nprint('PASS g04-services')\nweb=[r for r in new if r['source']=='webui' and r['status']=='ok']\nfor r in web:\n    assert r['job_id'].isdigit() and int(r['job_id'])>0, '缺少有效的 Slurm 作业号'\n    inp,out=int(r['input_tokens']),int(r['output_tokens'])\n    assert inp>=0 and out>0 and int(r['tokens'])==inp+out, '请复核输入和输出用量'\n    assert int(r['amount_micros'])==2*inp+6*out, '请复核本次费用'\nif web:\n    print('PASS g04-webui')\nelse:\n    print('PENDING g04-webui 仅通过服务检查。未观察到 signal01 新增的成功对话，请保留基线，完成对话后只重跑第 3 步。')\nPY\necho PASS g04\n)"
       }
     ],
     "faults": [
@@ -2674,7 +2674,7 @@ window.HPC_LESSONS = [
       },
       {
         "symptom": "对话已回复，找不到本次计量记录",
-        "fix": "核对浏览器登录用户、账期是否跨 UTC 月份、基线是否在请求之后才生成。按来源和时间查所有关联请求，仍有缺失时记录时间和模型名交管理员。",
+        "fix": "检查登录用户、UTC 账期、基线生成时间和新增流水。lab-verify g04 的详细记录在 ~/hpc-labs/reports/g04.log。若对话尚在运行，请等待并重做第 3 步。若出现 UPSTREAM，先核实模型和服务状态，避免重复请求。",
         "check": "(\nset -euo pipefail\numask 077\nexport TZ=UTC LC_ALL=C.UTF-8\ntest \"$(id -un)\" = trainee\ntest \"$(hostname)\" = control\nmkdir -p \"$HOME/hpc-labs/ai-labs\"\ncd \"$HOME/hpc-labs/ai-labs\"\ndate -u\nlab-ai detail \"$(date -u +%Y-%m)\" signal | tail -8\nlab-ai status\n)"
       }
     ]
@@ -2696,15 +2696,15 @@ window.HPC_LESSONS = [
       },
       {
         "title": "暂停脑组第二名用户，提交一份短作业",
-        "why": "在变更前记录账户和项目快照，安装退出时的恢复动作。暂停服务授权后发起真实请求，并检查拒绝原因，再立即重新授权。",
+        "why": "暂停前核实脑组至少还剩 528 个 token，供恢复后的短问句使用，含 512 个上下文 token 和 16 个输出 token。余额不足时先停止。保存原状态并设置退出回退，再练习拒绝与恢复。",
         "expect": "应依次看到暂停成功、DISABLED、恢复成功。若看到宿主服务异常，按下方排障卡查清原因，不把任意报错当作拒权。",
-        "code": "(\nset -euo pipefail\numask 077\nexport TZ=UTC LC_ALL=C.UTF-8\ntest \"$(id -un)\" = trainee\ntest \"$(hostname)\" = control\nmkdir -p \"$HOME/hpc-labs/ai-labs\"\ncd \"$HOME/hpc-labs/ai-labs\"\ntest -z \"$(squeue -ah)\"\nlab-ai json > g05.before\npython3 - <<'PY'\nimport json\nd=json.load(open('g05.before'))\nassert not d['busy'], 'inference busy'\nassert d['users']['brain02']['enabled'], 'member already disabled; stop'\ng=d['groups']['brain']\nprint('quota',g['quota'],'remaining',g['remaining'])\nassert g['remaining']>=1024, 'insufficient headroom for drill'\nPY\ntrap 'lab-ai resume brain02' EXIT\nlab-ai pause brain02\nlab-ai status\nrc=0\nlab-as brain02 srun -A brain --gres=gpu:1 --licenses=ollama:1 -N1 -n1 -c1 -t 2 --immediate=15 lab-ai ask '只回答数字，二加三等于几？' --max-tokens 16 > g05.denied 2>&1 || rc=$?\ncat g05.denied\ntest \"$rc\" -ne 0\ngrep -Fq 'DISABLED' g05.denied\nlab-ai resume brain02\ntrap - EXIT\n)"
+        "code": "(\nset -euo pipefail\numask 077\nexport TZ=UTC LC_ALL=C.UTF-8\ntest \"$(id -un)\" = trainee\ntest \"$(hostname)\" = control\nmkdir -p \"$HOME/hpc-labs/ai-labs\"\ncd \"$HOME/hpc-labs/ai-labs\"\ntest -z \"$(squeue -ah)\"\nlab-ai json > g05.before\npython3 - <<'PY'\nimport json\nd=json.load(open('g05.before'))\nassert not d['busy'], 'inference busy'\nassert d['users']['brain02']['enabled'], 'member already disabled; stop'\ng=d['groups']['brain']\nrequired=512+16  # 先给恢复后的短问句留足上下文和输出额度。\nprint('quota',g['quota'],'remaining',g['remaining'],'required',required)\nassert g['remaining']>=required, '脑组剩余额度不足 528，暂不暂停成员。请用 lab-ai quota brain 核对'\nPY\ntrap 'lab-ai resume brain02' EXIT\nlab-ai pause brain02\nlab-ai status\nrc=0\nlab-as brain02 srun -A brain --gres=gpu:1 --licenses=ollama:1 -N1 -n1 -c1 -t 2 --immediate=15 lab-ai ask '只回答数字，二加三等于几？' --max-tokens 16 > g05.denied 2>&1 || rc=$?\ncat g05.denied\ntest \"$rc\" -ne 0\ngrep -Fq 'DISABLED' g05.denied\nlab-ai resume brain02\ntrap - EXIT\n)"
       },
       {
         "title": "复核拒权未计费，再验证可用",
         "why": "先比较拒绝动作前后账目，再以恢复后的成员发起一笔新的合成请求。该笔成功请求会产生真实 token 教学费用。",
-        "expect": "拒绝次数增加，本组拒绝期间 token 与金额不变。恢复后可再次成功推理。",
-        "code": "(\nset -euo pipefail\numask 077\nexport TZ=UTC LC_ALL=C.UTF-8\ntest \"$(id -un)\" = trainee\ntest \"$(hostname)\" = control\nmkdir -p \"$HOME/hpc-labs/ai-labs\"\ncd \"$HOME/hpc-labs/ai-labs\"\nlab-ai json > g05.after\nlab-ai history | tee g05.history\npython3 - <<'PY'\nimport json\na,b=[json.load(open('g05.'+s)) for s in ('before','after')]\nassert a['month']==b['month']\nx,y=a['groups']['brain'],b['groups']['brain']\nassert y['quota']==x['quota'] and y['tokens']==x['tokens'] and y['amount_micros']==x['amount_micros']\nassert y['denied']>x['denied']\nassert b['users']['brain02']['enabled']\nprint('denials',x['denied'],'->',y['denied'],'CNY',y['amount_cny'])\nPY\nlab-as brain02 srun -A brain --gres=gpu:1 --licenses=ollama:1 -N1 -n1 -c1 -t 2 --immediate=15 lab-ai ask '只输出一个整数，二加三等于几？' --max-tokens 16 | tee g05.ok\ngrep -Fq 'PASS ai-ask' g05.ok\necho PASS g05\n)"
+        "expect": "拒绝次数增加，拒绝期间本组 token 与金额不变。确认账号恢复、槽位空闲、余额仍足够，再验证 PASS ai-ask。",
+        "code": "(\nset -euo pipefail\numask 077\nexport TZ=UTC LC_ALL=C.UTF-8\ntest \"$(id -un)\" = trainee\ntest \"$(hostname)\" = control\nmkdir -p \"$HOME/hpc-labs/ai-labs\"\ncd \"$HOME/hpc-labs/ai-labs\"\nlab-ai json > g05.after\nlab-ai history | tee g05.history\npython3 - <<'PY'\nimport json\na,b=[json.load(open('g05.'+s)) for s in ('before','after')]\nassert a['month']==b['month']\nx,y=a['groups']['brain'],b['groups']['brain']\nassert y['quota']==x['quota'] and y['tokens']==x['tokens'] and y['amount_micros']==x['amount_micros']\nassert y['denied']>x['denied']\nassert b['users']['brain02']['enabled']\nassert y['remaining']>=512+16 and not b['busy'], '成员已恢复，请检查脑组余额和推理槽位后再复测'\nprint('denials',x['denied'],'->',y['denied'],'CNY',y['amount_cny'])\nPY\nlab-as brain02 srun -A brain --gres=gpu:1 --licenses=ollama:1 -N1 -n1 -c1 -t 2 --immediate=15 lab-ai ask '只输出一个整数，二加三等于几？' --max-tokens 16 | tee g05.ok\ngrep -Fq 'PASS ai-ask' g05.ok\necho PASS g05\n)"
       }
     ],
     "faults": [
@@ -2737,15 +2737,15 @@ window.HPC_LESSONS = [
       },
       {
         "title": "临时耗尽可用额度，实测 QUOTA",
-        "why": "读取当前已用量和上限保存为回退依据。将上限降到已用量，执行一笔许可齐全的作业，随后恢复原上限。没有产生大量垃圾请求。",
+        "why": "先记录原上限和已用量。信号组至少还要剩 528 个 token，供恢复后的短问句使用。余额不足时不调额。检查通过后临时把上限降到已用量，验证拒绝，再恢复原值。",
         "expect": "临时余额为 0，作业内调用返回 QUOTA。恢复值为本轮记录的 original。告警需连续达到阈值，本课的瞬时拒绝未必产生通知。",
-        "code": "(\nset -euo pipefail\numask 077\nexport TZ=UTC LC_ALL=C.UTF-8\ntest \"$(id -un)\" = trainee\ntest \"$(hostname)\" = control\nmkdir -p \"$HOME/hpc-labs/ai-labs\"\ncd \"$HOME/hpc-labs/ai-labs\"\ntest -z \"$(squeue -ah)\"\nlab-ai json > g06.before\npython3 - <<'PY'\nimport json\nd=json.load(open('g06.before'))\nassert not d['busy'], 'inference busy'\nassert d['users']['signal01']['enabled'], 'member already disabled; stop'\ng=d['groups']['signal']\nprint('quota',g['quota'],'remaining',g['remaining'])\nassert g['remaining']>=1024, 'insufficient headroom for drill'\nPY\nread -r used old < <(python3 -c 'import json; g=json.load(open(\"g06.before\"))[\"groups\"][\"signal\"]; print(g[\"tokens\"],g[\"quota\"])')\n[[ \"$used\" =~ ^[0-9]+$ && \"$old\" =~ ^[0-9]+$ ]]\necho \"used=$used original=$old\"\ntrap 'lab-ai set-quota signal \"$old\"' EXIT\nlab-ai set-quota signal \"$used\"\nlab-ai quota signal\nrc=0\nlab-as signal01 srun -A signal --gres=gpu:1 --licenses=ollama:1 -N1 -n1 -c1 -t 2 --immediate=15 lab-ai ask '只回答数字，二加三等于几？' --max-tokens 16 > g06.denied 2>&1 || rc=$?\ncat g06.denied\ntest \"$rc\" -ne 0\ngrep -Fq 'QUOTA' g06.denied\nlab-ai set-quota signal \"$old\"\ntrap - EXIT\n)"
+        "code": "(\nset -euo pipefail\numask 077\nexport TZ=UTC LC_ALL=C.UTF-8\ntest \"$(id -un)\" = trainee\ntest \"$(hostname)\" = control\nmkdir -p \"$HOME/hpc-labs/ai-labs\"\ncd \"$HOME/hpc-labs/ai-labs\"\ntest -z \"$(squeue -ah)\"\nlab-ai json > g06.before\npython3 - <<'PY'\nimport json\nd=json.load(open('g06.before'))\nassert not d['busy'], 'inference busy'\nassert d['users']['signal01']['enabled'], 'member already disabled; stop'\ng=d['groups']['signal']\nrequired=512+16  # 先给恢复后的短问句留足上下文和输出额度。\nprint('quota',g['quota'],'remaining',g['remaining'],'required',required)\nassert g['remaining']>=required, '信号组剩余额度不足 528，暂不调额。请用 lab-ai quota signal 核对'\nPY\nread -r used old < <(python3 -c 'import json; g=json.load(open(\"g06.before\"))[\"groups\"][\"signal\"]; print(g[\"tokens\"],g[\"quota\"])')\n[[ \"$used\" =~ ^[0-9]+$ && \"$old\" =~ ^[0-9]+$ ]]\necho \"used=$used original=$old\"\ntrap 'lab-ai set-quota signal \"$old\"' EXIT\nlab-ai set-quota signal \"$used\"\nlab-ai quota signal\nrc=0\nlab-as signal01 srun -A signal --gres=gpu:1 --licenses=ollama:1 -N1 -n1 -c1 -t 2 --immediate=15 lab-ai ask '只回答数字，二加三等于几？' --max-tokens 16 > g06.denied 2>&1 || rc=$?\ncat g06.denied\ntest \"$rc\" -ne 0\ngrep -Fq 'QUOTA' g06.denied\nlab-ai set-quota signal \"$old\"\ntrap - EXIT\n)"
       },
       {
         "title": "对账并复测信号组",
         "why": "复验两份快照、审计和成员状态，确认拒绝期间未产生 token 费用，再用短问句验证恢复。",
-        "expect": "上限回到原值，拒绝增量大于零，随后模型调用成功。最后余额应反映这笔新的成功请求。",
-        "code": "(\nset -euo pipefail\numask 077\nexport TZ=UTC LC_ALL=C.UTF-8\ntest \"$(id -un)\" = trainee\ntest \"$(hostname)\" = control\nmkdir -p \"$HOME/hpc-labs/ai-labs\"\ncd \"$HOME/hpc-labs/ai-labs\"\nlab-ai json > g06.after\nlab-ai history | tee g06.history\npython3 - <<'PY'\nimport json\na,b=[json.load(open('g06.'+s)) for s in ('before','after')]\nassert a['month']==b['month']\nx,y=a['groups']['signal'],b['groups']['signal']\nassert y['quota']==x['quota'] and y['tokens']==x['tokens'] and y['amount_micros']==x['amount_micros']\nassert y['denied']>x['denied']\nassert b['users']['signal01']['enabled']\nprint('denials',x['denied'],'->',y['denied'],'CNY',y['amount_cny'])\nPY\nlab-as signal01 srun -A signal --gres=gpu:1 --licenses=ollama:1 -N1 -n1 -c1 -t 2 --immediate=15 lab-ai ask '只回答一个整数，三乘五等于几？' --max-tokens 16 | tee g06.ok\ngrep -Fq 'PASS ai-ask' g06.ok\nlab-ai quota signal\necho PASS g06\n)"
+        "expect": "上限恢复到原值，拒绝次数增加。核实剩余额度和槽位，再提交输出上限为 16 的短问题，确认成功用量已扣减。",
+        "code": "(\nset -euo pipefail\numask 077\nexport TZ=UTC LC_ALL=C.UTF-8\ntest \"$(id -un)\" = trainee\ntest \"$(hostname)\" = control\nmkdir -p \"$HOME/hpc-labs/ai-labs\"\ncd \"$HOME/hpc-labs/ai-labs\"\nlab-ai json > g06.after\nlab-ai history | tee g06.history\npython3 - <<'PY'\nimport json\na,b=[json.load(open('g06.'+s)) for s in ('before','after')]\nassert a['month']==b['month']\nx,y=a['groups']['signal'],b['groups']['signal']\nassert y['quota']==x['quota'] and y['tokens']==x['tokens'] and y['amount_micros']==x['amount_micros']\nassert y['denied']>x['denied']\nassert b['users']['signal01']['enabled']\nassert y['remaining']>=512+16 and not b['busy'], '额度已恢复，请检查信号组余额和推理槽位后再复测'\nprint('denials',x['denied'],'->',y['denied'],'CNY',y['amount_cny'])\nPY\nlab-as signal01 srun -A signal --gres=gpu:1 --licenses=ollama:1 -N1 -n1 -c1 -t 2 --immediate=15 lab-ai ask '只回答一个整数，三乘五等于几？' --max-tokens 16 | tee g06.ok\ngrep -Fq 'PASS ai-ask' g06.ok\nlab-ai quota signal\necho PASS g06\n)"
       }
     ],
     "faults": [
@@ -2756,7 +2756,7 @@ window.HPC_LESSONS = [
       },
       {
         "symptom": "仍有余额却收到 QUOTA",
-        "fix": "检查输出上限、输入长度和会话历史。设 N 为本次输出上限，B 为 96 加上每条消息的 UTF-8 字节数及每条 24 的预留。B+N 超过 2048 会返回 CONTEXT。否则余额低于 N+max(512,B+N) 时返回 QUOTA。短问题取 N=32 时至少留 544，默认 N=128 时至少留 640。先缩短提示词或新建会话，再按批准额度申请调整。",
+        "fix": "检查输出上限、输入长度和会话历史。设 N 为本次输出上限，B 为 96 加上每条消息的 UTF-8 字节数及每条 24 的预留。B+N 超过 2048 会返回 CONTEXT。否则余额低于 N+max(512,B+N) 时返回 QUOTA。短问题取 N=16、32、128 时分别至少留 528、544、640 个 token。先缩短提示词或新建会话，再按批准额度申请调整。",
         "check": "(\nset -euo pipefail\numask 077\nexport TZ=UTC LC_ALL=C.UTF-8\ntest \"$(id -un)\" = trainee\ntest \"$(hostname)\" = control\nmkdir -p \"$HOME/hpc-labs/ai-labs\"\ncd \"$HOME/hpc-labs/ai-labs\"\nlab-ai quota signal\nlab-ai detail \"$(date -u +%Y-%m)\" signal | tail -6\n)"
       }
     ]
@@ -2895,9 +2895,9 @@ window.HPC_LESSONS = [
     "steps": [
       {
         "title": "复查当前状态与演练回退",
-        "why": "在空闲时执行最后一轮巡检，核对两组的额度、已启用用户数、当前告警和许可证回收。",
-        "expect": "应看到主服务在线、没有未处理的告警、许可证空闲、队列为空。任何真实异常须先记录并排查。",
-        "code": "(\nset -euo pipefail\numask 077\nexport TZ=UTC LC_ALL=C.UTF-8\ntest \"$(id -un)\" = trainee\ntest \"$(hostname)\" = control\nmkdir -p \"$HOME/hpc-labs/ai-labs\"\ncd \"$HOME/hpc-labs/ai-labs\"\ndate -u +%FT%TZ | tee g10.utc\nlab-gpu status | tee g10.gpu\nlab-ai status | tee g10.meter\nlab-ai json > g10.state\nlab-monitor alerts | tee g10.alerts\nlab-monitor inspect | tee g10.inspect\nscontrol show licenses | tee g10.license\ngrep -Eq 'Free=1([[:space:]]|$)' g10.license\ntest -z \"$(squeue -ah)\"\n)"
+        "why": "在空闲时执行最后一轮巡检，核对两组的额度、已启用用户数、当前告警和许可证回收。 启动后首次抓取、自动备份和告警恢复可能尚未结束。每次巡检限时 10 秒，未通过时等 4 秒，最多检查 8 次。",
+        "expect": "应看到主服务在线、没有未处理的告警、许可证空闲、队列为空。任何真实异常须先记录并排查。 若持续未通过，查看 g10.inspect 和 lab-monitor alerts，核对采集目标与最近备份。已启用 AI 时再查 lab-gpu status。",
+        "code": "(\nset -euo pipefail\numask 077\nexport TZ=UTC LC_ALL=C.UTF-8\ntest \"$(id -un)\" = trainee\ntest \"$(hostname)\" = control\nmkdir -p \"$HOME/hpc-labs/ai-labs\"\ncd \"$HOME/hpc-labs/ai-labs\"\nfor attempt in {1..8}; do\n  if timeout -k 2s 10s lab-monitor inspect > g10.inspect 2>&1 && grep -Fxq 'PASS inspection' g10.inspect; then\n    break\n  fi\n  cat g10.inspect >&2\n  if (( attempt == 8 )); then\n    echo '复检仍有异常，请核查采集目标、最近自动备份和活跃告警。' >&2\n    lab-monitor alerts >&2 || true\n    exit 1\n  fi\n  printf '巡检第 %s 次未通过，4 秒后复查。\\n' \"$attempt\" >&2\n  sleep 4\ndone\ncat g10.inspect\ndate -u +%FT%TZ | tee g10.utc\nlab-gpu status | tee g10.gpu\nlab-ai status | tee g10.meter\nlab-ai json > g10.state\nlab-monitor alerts | tee g10.alerts\nscontrol show licenses | tee g10.license\ngrep -Eq 'Free=1([[:space:]]|$)' g10.license\ntest -z \"$(squeue -ah)\"\n)"
       },
       {
         "title": "关联推理作业、限额回退和告警证据",

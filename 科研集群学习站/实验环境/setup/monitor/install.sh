@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
-test "$WSL_DISTRO_NAME" = HPC-Lab
+[[ "$WSL_DISTRO_NAME" = HPC-Lab || "$WSL_DISTRO_NAME" = HPC-Lab-ReleaseTest ]]
 conf=/etc/hpc-monitor
 data=/var/lib/hpc-monitor
 getent group hpcmon >/dev/null || groupadd --system hpcmon

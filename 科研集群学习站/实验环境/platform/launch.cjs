@@ -1,8 +1,8 @@
 'use strict'
 const fs=require('node:fs'),cp=require('node:child_process'),path=require('node:path')
-const {assertInstance,checkedWSL}=require('../../../tools/instance.cjs')
-const url='http://127.0.0.1:18746/'
-const settings=['-d','HPC-Lab','-u','root','--cd','/','--exec']
+const {distro,portalPort,assertInstance,checkedWSL}=require('../../../tools/instance.cjs')
+const url='http://127.0.0.1:'+portalPort+'/'
+const settings=['-d',distro,'-u','root','--cd','/','--exec']
 function run(args,input=null){
  const r=cp.spawnSync(checkedWSL(),settings.concat(args),{encoding:'utf8',windowsHide:true,timeout:115000,input,maxBuffer:8000000})
  if(r.status!==0)throw Error((r.stderr||'').replace(/w\0s\0l\0:[^\n]*\n\0?/g,'').slice(-500)+' '+(r.stdout||'').slice(-250))
@@ -10,7 +10,7 @@ function run(args,input=null){
 }
 const install=String.raw`
 set -eu
-test "$WSL_DISTRO_NAME" = HPC-Lab
+test "$WSL_DISTRO_NAME" = ${distro}
 test -x /usr/local/sbin/hpc-lab
 test -f /etc/hpc-ai/enabled || { echo "请先安装完整的 HPC-Lab 和 AI 实训环境。";exit 3; }
 grep -q hpc-portal/members /usr/local/sbin/hpc-broker || { echo "请先部署管理平台版实验环境。";exit 3; }
@@ -44,6 +44,9 @@ install -d -m700 -o trainee -g trainee "$base/usage"
 umask 022
 tar --no-same-owner --no-same-permissions -xf - -C "$lib"
 cd "$lib"
+if [[ "$WSL_DISTRO_NAME" = HPC-Lab-ReleaseTest ]];then
+ sed -i 's/18746/28746/g' enroll.py server.py guide.html
+fi
 chmod 755 public
 chmod 644 *.py public/* guide.html
 for x in *.py;do python3 -I -B -c 'import sys;compile(open(sys.argv[1]).read(),sys.argv[1],"exec")' "$x";done
@@ -81,7 +84,7 @@ for u in ('admin','brain01','brain02','signal01','signal02',*sorted(set(d)-{'adm
      console.log('HPC-Lab 统一管理平台已启动  '+url)
      console.log('首次登录请双击「管理平台账号.cmd」。新用户可在登录页申请。')
      if(mode==='--open'){
-      cp.spawn('powershell.exe',['-NoProfile','-NonInteractive','-Command',"Start-Process -FilePath 'http://127.0.0.1:18746/'"],{windowsHide:true,stdio:'ignore'}).unref()
+      cp.spawn('powershell.exe',['-NoProfile','-NonInteractive','-Command',"Start-Process -FilePath '"+url+"'"],{windowsHide:true,stdio:'ignore'}).unref()
       cp.spawn('powershell.exe',['-NoProfile','-NonInteractive','-Command',"Start-Process -FilePath $env:HPC_NODE -WorkingDirectory $env:HPC_WATCH -ArgumentList 'ai-watch.cjs','--parent',$env:HPC_PARENT -WindowStyle Normal"],{windowsHide:true,env:{...process.env,HPC_NODE:process.execPath,HPC_WATCH:path.dirname(__dirname),HPC_PARENT:String(process.pid)},stdio:'ignore'}).unref()
       console.log('窗口保留期间可观察集群。关闭此窗口会关闭观察窗。停止网页请运行「关闭管理平台.cmd」。')
       setInterval(()=>{},60000)

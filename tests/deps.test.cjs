@@ -153,17 +153,20 @@ test('cache directories cannot redirect writes via symlinks or junctions', t => 
   assert.deepEqual(fs.readdirSync(outside), [])
 })
 
-function installer(t, args, names = '', allowResume = false) {
+function installer(t, args, names = '', allowResume = false, mounted = false) {
+  let marker = allowResume
   const {root} = fixture(t)
   const calls = []
   const platform = {platform: 'win32', arch: 'x64', env: {SystemRoot: root}, argv: ['node', 'install.cjs', ...args]}
   const stub = {
-    '../../tools/instance.cjs': {assertInstance() {}, checkedWSL: () => 'wsl.exe'},
+    '../../tools/instance.cjs': {distro:'HPC-Lab', assertInstance() {}, checkedWSL: () => 'wsl.exe'},
     'node:fs': {accessSync() {}, statSync: () => ({isFile: () => true}), lstatSync: () => undefined},
     'node:child_process': {spawnSync: (_, argv, opts) => {
       const input = opts.input?.toString() || ''
       calls.push(input || argv.join(' '))
-      const fail = input.includes('test -f /root/.hpc-campus-lab-installing') && !allowResume
+      if (input.includes('touch /root/.hpc-campus-lab-installing')) marker = true
+      const fail = (input.includes('test -f /root/.hpc-campus-lab-installing') && !marker) ||
+        (mounted && input.includes('/proc/self/mountinfo'))
       return {status: fail ? 1 : 0, stdout: Buffer.from(names, 'utf16le')}
     }},
     '../../tools/prepare-deps.cjs': {prepareSync: flags => calls.push(flags?.dryRun ? 'plan' : 'prepare'),
@@ -206,4 +209,16 @@ test('first installation verifies the cache before import and ends with a health
   assert.ok(calls.findIndex(x => x.includes('packages.sh')) < calls.indexOf('monitor'))
   assert.ok(calls.findIndex(x => x.includes('provision.sh')) > calls.indexOf('monitor'))
   assert.match(calls.at(-1), /hpc-lab check$/)
+})
+
+test('only restart the bound guest and require Windows drives to be detached before APT', t => {
+  for (const resume of [false,true]) {
+    const {calls,status} = installer(t, resume?['--resume']:[], resume?'HPC-Lab':'', resume, true)
+    assert.equal(status,1)
+    const config = calls.findIndex(x=>x.includes('mountFsTab=false') && x.includes('appendWindowsPath=false'))
+    assert.ok(config > 0)
+    assert.ok(calls.indexOf('--terminate HPC-Lab') > config)
+    assert.match(calls.at(-1), /mountinfo/)
+    assert.equal(calls.some(x=>x.includes('--shutdown') || x.includes('--unregister') || x.includes('packages.sh')),false)
+  }
 })

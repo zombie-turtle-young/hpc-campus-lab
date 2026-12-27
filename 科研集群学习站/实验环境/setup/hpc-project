@@ -246,7 +246,7 @@ def main():
     args = sys.argv[1:]
     init = args == ["_init"]
     if init:
-        ensure(os.getenv("WSL_DISTRO_NAME") in ("HPC-Lab", "HPC-Lab-Test"), "wrong distro")
+        ensure(os.getenv("WSL_DISTRO_NAME") in ("HPC-Lab", "HPC-Lab-ReleaseTest"), "wrong distro")
         STATE.mkdir(mode=0o700, exist_ok=True)
     safe_dir(STATE)
     ensure(stat.S_IMODE(STATE.stat().st_mode) == 0o700, "unsafe project registry")

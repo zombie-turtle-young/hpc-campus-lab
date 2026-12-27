@@ -8,12 +8,25 @@ test "$(id -un)" = trainee
 test "$(hostname)" = control
 mkdir -p "$HOME/hpc-labs/ai-labs"
 cd "$HOME/hpc-labs/ai-labs"
+for attempt in {1..8}; do
+  if timeout -k 2s 10s lab-monitor inspect > g10.inspect 2>&1 && grep -Fxq 'PASS inspection' g10.inspect; then
+    break
+  fi
+  cat g10.inspect >&2
+  if (( attempt == 8 )); then
+    echo '复检仍有异常，请核查采集目标、最近自动备份和活跃告警。' >&2
+    lab-monitor alerts >&2 || true
+    exit 1
+  fi
+  printf '巡检第 %s 次未通过，4 秒后复查。\n' "$attempt" >&2
+  sleep 4
+done
+cat g10.inspect
 date -u +%FT%TZ | tee g10.utc
 lab-gpu status | tee g10.gpu
 lab-ai status | tee g10.meter
 lab-ai json > g10.state
 lab-monitor alerts | tee g10.alerts
-lab-monitor inspect | tee g10.inspect
 scontrol show licenses | tee g10.license
 grep -Eq 'Free=1([[:space:]]|$)' g10.license
 test -z "$(squeue -ah)"

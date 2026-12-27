@@ -6,9 +6,9 @@ const fs = require('node:fs')
 const cp = require('node:child_process')
 const crypto = require('node:crypto')
 const zlib = require('node:zlib')
-const {assertInstance,checkedWSL} = require('../../tools/instance.cjs')
+const {distro,grafanaPort,assertInstance,checkedWSL} = require('../../tools/instance.cjs')
 const HOST = '127.0.0.1'
-const PORT = 18747
+const PORT = grafanaPort
 const GRANT_MS = 90_000
 const SESSION_MS = 60 * 60_000
 const UIDS = {ops:'hpc-lab-ops', storage:'hpc-storage', ai:'hpc-ai'}
@@ -62,7 +62,7 @@ function parseReply(line) {
 
 function readGrafana(request) {
   return new Promise((resolve,reject) => {
-    const args = ['-d','HPC-Lab','-u','root','--cd','/','--exec','/usr/local/sbin/hpc-lab','bridge']
+    const args = ['-d',distro,'-u','root','--cd','/','--exec','/usr/local/sbin/hpc-lab','bridge']
     // The bridge drops to trainee. End stdin after exactly one frame. Do not expose stderr.
     const proc = cp.execFile(checkedWSL(), args, {windowsHide:true, timeout:45000, maxBuffer:16*1024*1024},
       (error, stdout) => {
@@ -398,7 +398,7 @@ function main() {
     view.server.closeAllConnections()
   }
   view.server.on('error',()=>{
-    console.error('无法监听 127.0.0.1:18747。请检查是否已有查看器在运行。')
+    console.error('无法监听 127.0.0.1:'+PORT+'。请检查是否已有查看器在运行。')
     process.exitCode=1
   })
   view.server.listen(PORT,HOST,()=>{
@@ -411,7 +411,7 @@ function main() {
       process.exitCode=1
       return stop()
     }
-    console.log('HPC-Lab · Grafana 只读查看器已启动，仅监听 127.0.0.1:18747。')
+    console.log('HPC-Lab · Grafana 只读查看器已启动，仅监听 127.0.0.1:'+PORT+'。')
     console.log('请保留此窗口，按 Ctrl+C 停止。临时会话最多一小时。')
     const watchdog=setInterval(()=>{ if(view.expired()) stop() },3000)
     watchdog.unref()

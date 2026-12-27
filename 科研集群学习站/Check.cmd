@@ -1,12 +1,9 @@
 @echo off
+set "WSL_UTF8=1"
 chcp 65001 >nul
 setlocal
+if exist "%~dp0..\runtime\node.exe" set "PATH=%~dp0..\runtime;%PATH%"
 cd /d "%~dp0"
 title HPC-Lab - Check
-node "%~dp0..\tools\instance.cjs"
-if errorlevel 1 (
-  pause
-  exit /b 1
-)
-"%SystemRoot%\System32\wsl.exe" -d HPC-Lab -u root --cd / --exec /usr/local/sbin/hpc-lab check
+node "%~dp0..\tools\instance.cjs" check
 pause

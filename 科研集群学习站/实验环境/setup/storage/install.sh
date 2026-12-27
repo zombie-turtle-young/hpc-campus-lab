@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
-test "$WSL_DISTRO_NAME" = HPC-Lab
+[[ "$WSL_DISTRO_NAME" = HPC-Lab || "$WSL_DISTRO_NAME" = HPC-Lab-ReleaseTest ]]
 export PATH=/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 for tool in xfs_quota mkfs.xfs modprobe mount.nfs rpc.nfsd rpc.mountd exportfs;do command -v "$tool";done
 getent passwd hpccatalog >/dev/null || useradd -r -U -d /var/lib/hpc-storage/catalog -s /usr/sbin/nologin hpccatalog

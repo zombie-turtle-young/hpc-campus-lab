@@ -29,8 +29,9 @@ d=json.load(open('g06.before'))
 assert not d['busy'], 'inference busy'
 assert d['users']['signal01']['enabled'], 'member already disabled; stop'
 g=d['groups']['signal']
-print('quota',g['quota'],'remaining',g['remaining'])
-assert g['remaining']>=1024, 'insufficient headroom for drill'
+required=512+16  # 先给恢复后的短问句留足上下文和输出额度。
+print('quota',g['quota'],'remaining',g['remaining'],'required',required)
+assert g['remaining']>=required, '信号组剩余额度不足 528，暂不调额。请用 lab-ai quota signal 核对'
 PY
 read -r used old < <(python3 -c 'import json; g=json.load(open("g06.before"))["groups"]["signal"]; print(g["tokens"],g["quota"])')
 [[ "$used" =~ ^[0-9]+$ && "$old" =~ ^[0-9]+$ ]]
@@ -64,6 +65,7 @@ x,y=a['groups']['signal'],b['groups']['signal']
 assert y['quota']==x['quota'] and y['tokens']==x['tokens'] and y['amount_micros']==x['amount_micros']
 assert y['denied']>x['denied']
 assert b['users']['signal01']['enabled']
+assert y['remaining']>=512+16 and not b['busy'], '额度已恢复，请检查信号组余额和推理槽位后再复测'
 print('denials',x['denied'],'->',y['denied'],'CNY',y['amount_cny'])
 PY
 lab-as signal01 srun -A signal --gres=gpu:1 --licenses=ollama:1 -N1 -n1 -c1 -t 2 --immediate=15 lab-ai ask '只回答一个整数，三乘五等于几？' --max-tokens 16 | tee g06.ok

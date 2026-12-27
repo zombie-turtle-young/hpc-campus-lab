@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin DEBIAN_FRONTEND=noninteractive
 test "$(id -u)" = 0
-if [ "${WSL_DISTRO_NAME:-}" != "HPC-Lab" ] && [ "${WSL_DISTRO_NAME:-}" != "HPC-Lab-Test" ]; then echo 'Only for the dedicated lab distro';exit 1; fi
+if [ "${WSL_DISTRO_NAME:-}" != "HPC-Lab" ] && [ "${WSL_DISTRO_NAME:-}" != "HPC-Lab-ReleaseTest" ]; then echo 'Only for the dedicated lab distro';exit 1; fi
 for tool in slurmd slurmctld slurmdbd mariadbd mariadb munge python3 ip ssh setfacl; do command -v "$tool"; done
 if ! id trainee >/dev/null 2>&1; then useradd --create-home --shell /bin/bash trainee; fi
 install -d -m 750 -o trainee -g trainee /home/trainee/hpc-labs
@@ -11,6 +11,9 @@ install -d -m 755 /usr/local/lib/hpc-lab /var/lib/hpc-lab /etc/slurm
 install -d -m 755 -o slurm -g slurm /var/lib/hpc-lab/controller /var/log/hpc-lab
 install -d -m 750 -o slurm -g slurm /var/lib/hpc-lab/ledger-controller
 install -d -m 755 /etc/hpc-lab
+if [ "$WSL_DISTRO_NAME" = HPC-Lab-ReleaseTest ]; then
+  install -m 644 /dev/null /etc/hpc-lab/isolated
+fi
 install -m 600 -o slurm -g slurm slurmdbd.conf /etc/slurm/slurmdbd.conf
 if [ ! -f /etc/hpc-lab/rates.json ];then install -m 644 rates.json /etc/hpc-lab/rates.json;fi
 install -m 755 account-init.sh /usr/local/sbin/hpc-account-init

@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
-test "$WSL_DISTRO_NAME" = HPC-Lab
+[[ "$WSL_DISTRO_NAME" = HPC-Lab || "$WSL_DISTRO_NAME" = HPC-Lab-ReleaseTest ]]
 test "$(id -u)" = 0
 export PATH=/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 install -d -m755 /usr/local/lib/hpc-ai /var/lib/hpc-ai /etc/hpc-ai /opt/hpc-ai
@@ -15,6 +15,9 @@ for x in hpcai:meter hpcweb:webui hpcllm:ollama;do
 done
 install -m755 supervisor.py transport.py check-slurm web-access.py /usr/local/lib/hpc-ai/
 install -m644 web.json /usr/local/lib/hpc-ai/
+if [[ "$WSL_DISTRO_NAME" = HPC-Lab-ReleaseTest ]]; then
+    sed -i 's/18744/28744/g' /usr/local/lib/hpc-ai/{web.json,transport.py}
+fi
 install -m755 lab-gpu lab-ai-audit /usr/local/bin/
 install -m755 meter.py /usr/local/bin/lab-ai
 python3 -I - <<'PY'

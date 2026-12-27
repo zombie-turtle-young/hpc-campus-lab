@@ -1,7 +1,7 @@
 'use strict'
 const cp=require('node:child_process')
-const {checkedWSL}=require('../../tools/instance.cjs')
-const args=['-d','HPC-Lab','-u','root','--cd','/','--exec','/usr/local/sbin/hpc-lab','run']
+const {distro,checkedWSL}=require('../../tools/instance.cjs')
+const args=['-d',distro,'-u','root','--cd','/','--exec','/usr/local/sbin/hpc-lab','run']
 // Only the fixed, read-only queries below run inside the trainee shell.
 const input=`set -u
 export LC_ALL=C.UTF-8

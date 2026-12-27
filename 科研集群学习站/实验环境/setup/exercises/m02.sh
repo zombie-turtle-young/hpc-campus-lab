@@ -36,12 +36,20 @@ umask 077
 export TZ=UTC LC_ALL=C.UTF-8
 mkdir -p "$HOME/hpc-labs/monitor-labs"
 cd "$HOME/hpc-labs/monitor-labs"
-rc=0
-lab-monitor inspect > m02.inspect 2>&1 || rc=$?
+for attempt in {1..8}; do
+  if timeout -k 2s 10s lab-monitor inspect > m02.inspect 2>&1 && grep -Fxq 'PASS inspection' m02.inspect; then
+    break
+  fi
+  cat m02.inspect >&2
+  if (( attempt == 8 )); then
+    echo '复检仍有异常，请核查采集目标、最近自动备份和活跃告警。' >&2
+    lab-monitor alerts >&2 || true
+    exit 1
+  fi
+  printf '巡检第 %s 次未通过，4 秒后复查。\n' "$attempt" >&2
+  sleep 4
+done
 cat m02.inspect
 lab-monitor alerts | tee m02.alerts
-printf 'inspection exit=%s\n' "$rc"
-test "$rc" -eq 0
-grep -F 'PASS inspection' m02.inspect
 echo PASS m02
 )

@@ -30,8 +30,9 @@ d=json.load(open('g05.before'))
 assert not d['busy'], 'inference busy'
 assert d['users']['brain02']['enabled'], 'member already disabled; stop'
 g=d['groups']['brain']
-print('quota',g['quota'],'remaining',g['remaining'])
-assert g['remaining']>=1024, 'insufficient headroom for drill'
+required=512+16  # 先给恢复后的短问句留足上下文和输出额度。
+print('quota',g['quota'],'remaining',g['remaining'],'required',required)
+assert g['remaining']>=required, '脑组剩余额度不足 528，暂不暂停成员。请用 lab-ai quota brain 核对'
 PY
 trap 'lab-ai resume brain02' EXIT
 lab-ai pause brain02
@@ -62,6 +63,7 @@ x,y=a['groups']['brain'],b['groups']['brain']
 assert y['quota']==x['quota'] and y['tokens']==x['tokens'] and y['amount_micros']==x['amount_micros']
 assert y['denied']>x['denied']
 assert b['users']['brain02']['enabled']
+assert y['remaining']>=512+16 and not b['busy'], '成员已恢复，请检查脑组余额和推理槽位后再复测'
 print('denials',x['denied'],'->',y['denied'],'CNY',y['amount_cny'])
 PY
 lab-as brain02 srun -A brain --gres=gpu:1 --licenses=ollama:1 -N1 -n1 -c1 -t 2 --immediate=15 lab-ai ask '只输出一个整数，二加三等于几？' --max-tokens 16 | tee g05.ok

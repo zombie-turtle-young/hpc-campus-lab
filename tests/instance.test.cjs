@@ -48,7 +48,7 @@ function mockRegistry(result) {
   }}
   vm.runInNewContext(fs.readFileSync(require.resolve('../tools/instance.cjs'),'utf8'), {
     module:mod, process:machine, __dirname:checkout+'\\tools',
-    require: id => id==='node:path' ? path.win32 : id==='node:child_process' ? cp : assert.fail(id)
+    require: id => id==='node:fs' ? {lstatSync:()=>undefined} : id==='node:path' ? path.win32 : id==='node:child_process' ? cp : assert.fail(id)
   })
   return mod.exports
 }
@@ -92,6 +92,7 @@ async function simulate(entry, args, {cli=true, present=true, registration=()=>r
     if (id==='node:http'||id==='node:zlib') return {}
     if (id==='node:path') return path.win32
     if (id==='node:crypto') return require(id)
+    if (id==='./install.cjs') return {stageSetup:()=>calls.push('stage-setup')}
     if (id==='./ai-import.cjs') return async () => calls.push('import')
     assert.fail(id)
   }
@@ -152,6 +153,8 @@ test('AI checks queue and interactive shells before downloading and before shutd
   assert.equal(status,0)
   const phases = calls.filter(c=>c.includes('squeue -ah') && c.includes('pgrep -x -u trainee bash'))
   assert.equal(phases.length,2)
+  assert.ok(calls.indexOf(phases[0]) < calls.indexOf('stage-setup'))
+  assert.ok(calls.indexOf('stage-setup') < calls.findIndex(x=>x.includes('/web-install.sh')))
   assert.ok(calls.indexOf(phases[0]) < calls.indexOf('download'))
   assert.ok(calls.indexOf(phases[1]) > calls.indexOf('import'))
   assert.ok(phases[1].indexOf('scontrol shutdown') > phases[1].indexOf('squeue -ah'))

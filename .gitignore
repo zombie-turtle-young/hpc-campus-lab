@@ -1,5 +1,8 @@
 # Runtime data and vendor payloads
 /HPC-Lab/
+/runtime/
+/node-runtime.json
+/RELEASE-MANIFEST.json
 /科研集群学习站/实验环境/monitor-packages/
 /科研集群学习站/资料/
 /科研集群学习站/assets/docs/

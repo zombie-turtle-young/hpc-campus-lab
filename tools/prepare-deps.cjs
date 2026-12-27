@@ -54,64 +54,266 @@ function artifacts(group) {
 
 function sha256(file) {
   const digest = crypto.createHash('sha256')
+  const before = fs.lstatSync(file)
+  if (!ordinary(before)) throw Error('拒绝链接或非常规文件')
   const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0))
   try {
-    if (!fs.fstatSync(fd).isFile()) throw Error('只能校验普通文件')
+    if (!sameFile(before, fs.fstatSync(fd))) throw Error('校验文件发生变化')
     const buffer = Buffer.allocUnsafe(1024 * 1024)
     for (;;) {
       const n = fs.readSync(fd, buffer, 0, buffer.length, null)
       if (!n) break
       digest.update(buffer.subarray(0, n))
     }
+    const after = fs.fstatSync(fd)
+    if (!sameFile(before, after) || !sameFile(after, fs.lstatSync(file)) ||
+        before.size !== after.size || before.mtimeMs !== after.mtimeMs) throw Error('校验期间文件发生变化')
     return digest.digest('hex')
   } finally { fs.closeSync(fd) }
 }
 
 // Refuse symlinks/junctions, including a pre-existing link in an ancestor of a cache file.
-function localState(item, createDirs) {
+function cacheParent(item, createDirs) {
   let cursor = ROOT
   for (const part of path.relative(ROOT, path.dirname(item.file)).split(path.sep)) {
     if (!part || part === '..') throw Error('缓存路径越界')
     cursor = path.join(cursor, part)
     const st = fs.lstatSync(cursor, {throwIfNoEntry: false})
     if (st && (!st.isDirectory() || st.isSymbolicLink())) throw Error('拒绝链接或非法缓存目录 ' + cursor)
-    if (!st && !createDirs) return 'missing'
+    if (!st && !createDirs) return false
     if (!st) fs.mkdirSync(cursor)
   }
+  return true
+}
+
+function localState(item, createDirs) {
+  if (!cacheParent(item, createDirs)) return 'missing'
   const st = fs.lstatSync(item.file, {throwIfNoEntry: false})
   if (!st) return 'missing'
-  if (!st.isFile() || st.isSymbolicLink()) throw Error('拒绝链接或非常规文件 ' + item.name)
+  if (!ordinary(st)) throw Error('拒绝链接或非常规文件 ' + item.name)
   if (item.size && st.size !== item.size) return 'invalid'
   return sha256(item.file) === item.sha256 ? 'ok' : 'invalid'
 }
 
+// Large pinned releases keep one append-only payload, never an arbitrary curl output
+// path. Only a verified Content-Range is appended. Redirect headers stay in memory.
+const RESUME_THRESHOLD = 100 * 1024 * 1024
+const BLOCK_SIZE = 32 * 1024 * 1024
+const HEADER_LIMIT = 128 * 1024
+const retryable = new Set([5, 6, 7, 16, 18, 28, 35, 52, 55, 56, 92])
+
+function ordinary(st) {
+  return st && st.isFile() && !st.isSymbolicLink() && st.nlink === 1
+}
+function sameFile(a, b) {
+  return ordinary(a) && ordinary(b) && a.dev === b.dev && a.ino === b.ino
+}
+function curlPath() {
+  return process.platform === 'win32' ? path.join(process.env.SystemRoot, 'System32', 'curl.exe') : 'curl'
+}
+function curlArgs(limit, seconds) {
+  return ['-q', '--fail', '--location', '--max-redirs', '8', '--proto', '=https', '--proto-redir', '=https',
+    '--show-error', '--connect-timeout', '30', '--max-time', String(seconds),
+    '--speed-limit', '2048', '--speed-time', '100', '--max-filesize', String(limit)]
+}
+
+function publish(item, source) {
+  const state = localState(item, false)
+  if (state === 'missing') {
+    try { fs.copyFileSync(source, item.file, fs.constants.COPYFILE_EXCL) }
+    catch (err) { if (err.code !== 'EEXIST') throw err }
+  }
+  if (state === 'invalid' || localState(item, false) !== 'ok') {
+    throw Error('目标缓存已有其他内容，拒绝覆盖 ' + item.name)
+  }
+}
+
+function response(bytes) {
+  let start = 0
+  while (start < HEADER_LIMIT) {
+    const split = bytes.indexOf('\r\n\r\n', start)
+    if (split < 0 || split + 4 > HEADER_LIMIT) return null
+    const [status, ...fields] = bytes.toString('latin1', start, split).split('\r\n')
+    const code = Number(/^HTTP\/\d+(?:\.\d+)?\s+(\d{3})\b/.exec(status)?.[1])
+    if (!code) return null
+    start = split + 4
+    if (code < 200 || (code >= 300 && code < 400) || /^HTTP\/\S+ 200 Connection established/i.test(status)) continue
+    function header(name) {
+      const found = fields.filter(x => x.toLowerCase().startsWith(name + ':'))
+      if (found.length > 1) throw Error('服务器返回重复响应头 ' + name)
+      return found.length ? found[0].slice(name.length + 1).trim() : undefined
+    }
+    return {code, header, body: bytes.subarray(start)}
+  }
+  return null
+}
+
+function getRange(item, offset) {
+  const count = Math.min(BLOCK_SIZE, item.size - offset)
+  const end = offset + count - 1
+  const args = [...curlArgs(count, 7200), '--silent', '--header', 'Accept-Encoding: identity',
+    '--dump-header', '-', '--range', offset + '-' + end, '--output', '-', '--url', item.url]
+  const r = cp.spawnSync(curlPath(), args, {windowsHide:true, shell:false,
+    stdio:['ignore','pipe','pipe'], maxBuffer:count + HEADER_LIMIT})
+  const reply = response(r.stdout || Buffer.alloc(0))
+  if (reply?.code === 416 || reply?.code === 200 || r.status === 33) return {fallback:true}
+  if (r.error || (r.status !== 0 && !retryable.has(r.status))) {
+    throw Error('分段下载失败 curl ' + (r.status ?? r.error?.code))
+  }
+  if (!reply) {
+    if (r.status !== 0) return {body:Buffer.alloc(0), interrupted:true}
+    throw Error('缺少分段响应头')
+  }
+  const range = reply.header('content-range')
+  const encoding = reply.header('content-encoding')
+  const length = reply.header('content-length')
+  if (reply.code !== 206 || range !== 'bytes ' + offset + '-' + end + '/' + item.size ||
+      (encoding && encoding.toLowerCase() !== 'identity') ||
+      (length !== undefined && length !== String(count)) || reply.body.length > count ||
+      (r.status === 0 && reply.body.length !== count)) {
+    throw Error('服务器返回的字节范围或长度不符，未追加')
+  }
+  return {body:reply.body, interrupted:r.status !== 0}
+}
+
+function progress(item, create) {
+  if (!cacheParent(item, false)) {
+    if (create) throw Error('缓存父目录已变更，停止续传')
+    return null
+  }
+  const folder = path.join(path.dirname(item.file), '.hpc-download-' + item.sha256)
+  const file = path.join(folder, 'payload')
+  const existing = fs.lstatSync(folder, {throwIfNoEntry:false})
+  if (!existing) {
+    if (!create) return null
+    fs.mkdirSync(folder, {mode:0o700})
+  } else if (!existing.isDirectory() || existing.isSymbolicLink()) {
+    throw Error('拒绝链接或非法续传目录 ' + folder)
+  }
+  if (fs.readdirSync(folder).some(name => name !== 'payload')) {
+    throw Error('续传目录包含其他文件，请先另存并检查 ' + folder)
+  }
+  const st = fs.lstatSync(file, {throwIfNoEntry:false})
+  if (st && (!ordinary(st) || st.size > item.size)) {
+    throw Error('续传文件不是单链接普通文件或大小超限，请先另存并检查 ' + file)
+  }
+  return {folder, file, st}
+}
+
+// Some proxies ignore Range. Use a separate exclusive file for ONE bounded fresh
+// attempt. Never truncate the previous progress or send its path to curl.
+function fromZero(item, append, offset) {
+  console.log('[不支持分段] 改为一次完整下载 ' + item.name)
+  const dir = fs.mkdtempSync(path.join(path.dirname(item.file), '.hpc-download-fresh-'))
+  const fresh = path.join(dir, 'payload')
+  const fd = fs.openSync(fresh, 'wx+', 0o600)
+  try {
+    const args = [...curlArgs(item.size, 43200), '--output', '-', '--url', item.url]
+    const r = cp.spawnSync(curlPath(), args, {stdio:['ignore',fd,'inherit'], windowsHide:true, shell:false})
+    const st = fs.fstatSync(fd)
+    if (!sameFile(st, fs.lstatSync(fresh)) || st.size > item.size) throw Error('完整下载文件异常')
+    if (r.status !== 0) {
+      if (offset === 0 && retryable.has(r.status) && st.size < item.size) {
+        const block = Buffer.allocUnsafe(1024*1024)
+        for (let at = 0; at < st.size;) {
+          const n = fs.readSync(fd, block, 0, Math.min(block.length, st.size-at), at)
+          if (!n) break
+          append(block.subarray(0, n))
+          at += n
+        }
+      }
+      throw Error('完整下载中断 curl ' + (r.status ?? r.error?.code))
+    }
+    if (st.size !== item.size || sha256(fresh) !== item.sha256) {
+      throw Error('完整下载的大小或 SHA-256 校验失败。请核对代理或上游版本，勿跳过校验。')
+    }
+    publish(item, fresh)
+  } finally {
+    fs.closeSync(fd)
+    fs.unlinkSync(fresh)
+    fs.rmdirSync(dir)
+  }
+}
+
+function resume(item) {
+  const {folder, file, st} = progress(item, true)
+  const c = fs.constants
+  const fd = fs.openSync(file, c.O_WRONLY | c.O_APPEND | (c.O_NOFOLLOW || 0) |
+    (st ? 0 : c.O_CREAT | c.O_EXCL), 0o600)
+  let offset = st?.size || 0
+  const initial = st || fs.fstatSync(fd)
+  function check() {
+    const current = fs.fstatSync(fd)
+    if (!sameFile(initial,current) || current.size !== offset ||
+        !sameFile(current,progress(item, false)?.st)) throw Error('续传文件有变化，请勿同时运行多个安装器')
+  }
+  function append(bytes) {
+    check()
+    if (bytes.length + offset > item.size) throw Error('拒绝写入超长数据')
+    for (let i = 0; i < bytes.length;) {
+      const n = fs.writeSync(fd, bytes, i, bytes.length - i)
+      if (n <= 0) throw Error('进度写入失败')
+      i += n
+      offset += n
+    }
+    fs.fsyncSync(fd)
+    check()
+  }
+  try {
+    check()
+    let failures = 0
+    let full = false
+    while (offset < item.size) {
+      console.log('[分段 ' + offset + '/' + item.size + '] ' + item.name)
+      const part = getRange(item, offset)
+      if (part.fallback) {
+        fromZero(item, append, offset)
+        full = true
+        break
+      }
+      if (part.body.length) append(part.body)
+      if (part.interrupted && ++failures >= 3 && offset < item.size) {
+        throw Error('本轮已中断三次，停止重试')
+      }
+    }
+    check()
+    if (!full) {
+      if (sha256(file) !== item.sha256) {
+        throw Error('SHA-256 校验失败。请将整个续传目录另存到缓存外，再重新执行下载 ' + folder)
+      }
+      check()
+      publish(item, file)
+    }
+  } catch (err) {
+    throw Error(err.message + '\n[进度 ' + offset + '/' + item.size + '] ' + file +
+      (offset < item.size ? '。进度已保留，排除故障后重新运行同一命令。' : '。未覆盖已存在的缓存文件。'))
+  } finally {
+    fs.closeSync(fd)
+  }
+  const latest = progress(item, false)
+  if (sameFile(initial, latest?.st) && latest.st.size === offset) {
+    fs.unlinkSync(file)
+    fs.rmdirSync(folder)
+  }
+}
+
 function acquire(item) {
+  if (item.size > RESUME_THRESHOLD) return resume(item)
   const dir = fs.mkdtempSync(path.join(path.dirname(item.file), '.hpc-download-'))
   const partial = path.join(dir, 'payload')
   try {
     if (item.content !== undefined) {
       fs.writeFileSync(partial, item.content, {flag: 'wx'})
     } else {
-      const curl = process.platform === 'win32' ? path.join(process.env.SystemRoot, 'System32', 'curl.exe') : 'curl'
-      const args = ['-q', '--fail', '--location', '--max-redirs', '8', '--proto', '=https', '--proto-redir', '=https',
-        '--show-error', '--retry', '3', '--connect-timeout', '30', '--max-time', '3600',
-        '--speed-limit', '2048', '--speed-time', '100', '--max-filesize', String(item.size || 64000000),
+      const args = [...curlArgs(item.size || 64000000, 3600), '--retry', '3',
         '--output', partial, '--url', item.url]
-      const r = cp.spawnSync(curl, args, {stdio: 'inherit', windowsHide: true, shell: false})
+      const r = cp.spawnSync(curlPath(), args, {stdio: 'inherit', windowsHide: true, shell: false})
       if (r.status !== 0) throw Error('下载失败 ' + item.name + ' ' + (r.error?.message || 'curl ' + r.status))
     }
     if ((item.size && fs.statSync(partial).size !== item.size) || sha256(partial) !== item.sha256) {
       throw Error('上游内容与固定版本不符，已停止 ' + item.name)
     }
-    // Prefer an atomic hard link. Restricted filesystems can still use an exclusive copy.
-    try { fs.linkSync(partial, item.file) }
-    catch (err) {
-      if (['EPERM','ENOTSUP','ENOSYS','EXDEV','EACCES'].includes(err.code)) {
-        try { fs.copyFileSync(partial, item.file, fs.constants.COPYFILE_EXCL) }
-        catch (copyErr) { if (copyErr.code !== 'EEXIST') throw copyErr }
-      } else if (err.code !== 'EEXIST') throw err
-      if (localState(item, false) !== 'ok') throw Error('写入缓存后校验失败 ' + item.name)
-    }
+    publish(item, partial)
   } finally {
     if (fs.existsSync(partial)) fs.unlinkSync(partial)
     fs.rmdirSync(dir)
@@ -133,6 +335,7 @@ function prepareSync({only, withAI = false, check = false, dryRun = false} = {})
   // must stop a multi-gigabyte fetch even when earlier files are absent.
   for (const item of selections) {
     const state = localState(item, false)
+    if (state === 'missing' && item.size > RESUME_THRESHOLD) progress(item, false)
     if (dryRun) {
       console.log('[计划 ' + state + '] ' + item.name + '\n  ' + (item.url || '本地生成监控清单') + '\n  SHA-256 ' + item.sha256)
       continue

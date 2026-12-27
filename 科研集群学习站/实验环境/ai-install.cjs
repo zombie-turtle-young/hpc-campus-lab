@@ -1,13 +1,13 @@
 'use strict'
 // Optional online installation for a newly provisioned copy of this lab.
 const cp=require('node:child_process')
-const {checkedWSL}=require('../../tools/instance.cjs')
+const {distro,checkedWSL}=require('../../tools/instance.cjs')
 function run(bin,argv,opts={}){
  const z=cp.spawnSync(bin,argv,{windowsHide:true,stdio:'inherit',...opts})
  if(z.status!==0)throw Error(bin+' 退出状态 '+z.status)
 }
-const exec=script=>run(checkedWSL(),['-d','HPC-Lab','-u','root','--cd','/','--exec','bash','-ec',script])
-const base='test "$WSL_DISTRO_NAME" = HPC-Lab; test -x /usr/local/sbin/hpc-lab; test -f /root/hpc-setup/ai/install.sh; '
+const exec=script=>run(checkedWSL(),['-d',distro,'-u','root','--cd','/','--exec','bash','-ec',script])
+const base='test "$WSL_DISTRO_NAME" = '+distro+'; test -x /usr/local/sbin/hpc-lab; test -f /root/hpc-setup/ai/install.sh; '
 // Check the live queue before downloads and again just before stopping Slurm.
 const idle=`
  /usr/local/sbin/hpc-lab start
@@ -26,8 +26,12 @@ async function main(){
  test -c /dev/dxg && /usr/lib/wsl/lib/nvidia-smi -i 0 --query-gpu=name,memory.total --format=csv || { echo 'WSL NVIDIA GPU missing';exit 2; }
  grep -q 'Gres=gpu:1' /etc/slurm/slurm.conf
  test ! -s /etc/hpc-ai/accounts.ready`+idle)
- require('../../tools/prepare-deps.cjs').prepareSync({only:'ai'})
+ // A resumed GPU install must use the scripts from the current checkout.
+ // Refresh only the staging directory, without reprovisioning the running lab.
+ require('./install.cjs').stageSetup()
+ console.log('准备 Open WebUI 与 CPU 版 Python 依赖。首次解析和下载需要一些时间。')
  exec(base+'bash /root/hpc-setup/ai/web-install.sh')
+ require('../../tools/prepare-deps.cjs').prepareSync({only:'ai'})
  await require('./ai-import.cjs')()
  exec(base+idle+`
  nsenter -t "$pid" -n -m -u -- scontrol shutdown

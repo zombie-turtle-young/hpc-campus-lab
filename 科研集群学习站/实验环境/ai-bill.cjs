@@ -1,13 +1,13 @@
 'use strict'
 const fs=require('node:fs'),p=require('node:path'),cp=require('node:child_process')
-const {checkedWSL}=require('../../tools/instance.cjs')
+const {distro,checkedWSL}=require('../../tools/instance.cjs')
 function main(){
  const month=process.argv[2]||new Date().toISOString().slice(0,7)
  if(!/^20\d\d-(0[1-9]|1[0-2])$/.test(month))throw Error('请用 YYYY-MM')
  const target=p.resolve(__dirname,'../../HPC-Lab/AI账单',month)
  function read(type,group=''){
   const input='lab-ai '+type+' '+month+' '+group+'\n'
-  const r=cp.spawnSync(checkedWSL(),['-d','HPC-Lab','-u','root','--cd','/','--exec','/usr/local/sbin/hpc-lab','run'],{input,encoding:'utf8',windowsHide:true,timeout:90000,maxBuffer:16000000})
+  const r=cp.spawnSync(checkedWSL(),['-d',distro,'-u','root','--cd','/','--exec','/usr/local/sbin/hpc-lab','run'],{input,encoding:'utf8',windowsHide:true,timeout:90000,maxBuffer:16000000})
   const csv=(r.stdout||'').trim().replaceAll('\r','')
   if(r.status!==0||!csv.startsWith(type==='bill'?'month,project,user,':'id,created_utc,project,user,'))throw Error('请检查 lab-ai status 和本月数据。')
   return csv.split('\n').map(row=>row.split(','))
