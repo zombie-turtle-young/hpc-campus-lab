@@ -1,0 +1,7 @@
+#!/usr/bin/python3 -I
+import socket,sys,json
+with socket.socket(socket.AF_UNIX) as s:
+    s.settimeout(6)
+    s.connect('/run/hpc-ai-check.sock')
+    s.sendall(json.dumps(sys.argv[1:]).encode()+b'\n')
+    sys.exit(0 if s.recv(32).strip()==b'OK' else 1)

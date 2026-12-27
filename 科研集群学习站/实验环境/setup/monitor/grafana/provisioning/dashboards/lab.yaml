@@ -1,0 +1,11 @@
+apiVersion: 1
+providers:
+  - name: HPC-Lab
+    orgId: 1
+    type: file
+    folder: ''
+    disableDeletion: true
+    updateIntervalSeconds: 30
+    allowUiUpdates: false
+    options:
+      path: /etc/hpc-monitor/grafana/dashboards

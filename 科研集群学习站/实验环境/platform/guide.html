@@ -1,0 +1,398 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>科研算力管理平台 · 实训手册 | HPC-Lab</title>
+<style>
+:root{--deep:#103637;--ink:#132f35;--text:#304e54;--dim:#506b70;--teal:#006c5f;--edge:#d5e3e1;--paper:#fff;--ground:#f1f6f5;--mint:#e1f6ee;--code:#113138;--amber:#834500}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ground);font:16px/1.83 "Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif;color:var(--text);overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+h1,h2,h3,h4,strong,b,th{font-weight:650;color:var(--ink)}
+h1,h2,h3,h4,p,ol,ul,dl,figure,pre{margin:0}
+a{color:var(--teal);text-underline-offset:.22em}
+a:focus-visible,summary:focus-visible{outline:3px solid #c88a2c;outline-offset:3px}
+a:hover{text-decoration-thickness:2px}
+.bar{background:var(--deep);color:#fff}
+.brand,.layout{width:min(1240px,94%);margin:auto}
+.brand{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:17px 0;line-height:1.5}
+.brand strong{color:white;font-size:19px;margin-right:12px}
+.brand span{color:#c0ddd7;font-size:14px}
+.brand a{white-space:nowrap;color:#fff;text-decoration:none;font-size:14px;border:1px solid #78afa5;border-radius:7px;padding:7px 14px}
+.brand a:hover{background:#195654}
+.layout{display:grid;grid-template-columns:220px minmax(0,1fr);gap:28px;align-items:start;margin:28px auto 60px}
+nav{position:sticky;top:22px;max-height:calc(100vh - 44px);overflow:auto;padding:8px 0 20px}
+nav p{font-size:13px;letter-spacing:.06em;font-weight:650;color:var(--dim);margin:2px 8px 12px}
+nav a{display:flex;align-items:center;gap:13px;width:100%;text-decoration:none;color:var(--text);padding:9px 10px;font-size:15px;border-radius:6px}
+nav a:hover{color:var(--teal);background:#dcedea}
+nav i{font:13px/1.6 Consolas,monospace;color:var(--teal)}
+nav .print{font-size:13px;color:var(--dim);border-top:1px solid #cfdfdc;letter-spacing:0;font-weight:400;margin-top:14px;padding-top:14px}
+main{min-width:0}
+.cover,section{border:1px solid var(--edge);border-radius:14px;background:var(--paper);margin-bottom:22px;padding:clamp(20px,3vw,38px)}
+.cover{background:linear-gradient(120deg,#103838,#09584e);border-color:#103838;color:#dcf3ee;position:relative;overflow:hidden}
+.cover h1{color:#fff;font-size:clamp(28px,3.6vw,42px);line-height:1.3;margin:10px 0 14px}
+.cover p{max-width:42em;position:relative;z-index:1}
+.cover .eyebrow{font-size:13px;letter-spacing:.14em;color:#9fdfca;font-weight:600}
+.route{display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid #ffffff38;margin-top:25px;padding-top:20px;gap:12px}
+.route a{color:#fff;text-decoration:none;font-weight:600;font-size:16px}
+.route a:hover{text-decoration:underline}
+.route span{display:block;font-size:12px;color:#a9ddcf;font-weight:400}
+section{scroll-margin:18px}
+section:target{border-color:#439988}
+h2{font-size:clamp(21px,2.7vw,27px);line-height:1.45;display:flex;gap:14px;align-items:baseline;border-bottom:1px solid var(--edge);padding-bottom:16px;margin-bottom:18px}
+h2 span{color:var(--teal);font:600 16px/1.6 Consolas,monospace}
+h3{font-size:19px;line-height:1.55;margin:26px 0 8px}
+h4{margin-top:16px}
+section p+p,section ul+p,section ol+p,section p+ol,section p+ul{margin-top:10px}
+ol,ul{padding-left:1.45em}
+li{padding-left:.22em}
+li+li{margin-top:7px}
+li::marker{color:var(--teal);font-weight:650}
+.ok,.warn{margin:18px 0 4px;padding:14px 18px;border-radius:0 7px 7px 0;border-left:4px solid #10876f;background:#ebf8f3}
+.ok strong{color:var(--teal)}
+.warn{background:#fff6e8;border-left-color:#ce8a25}
+.warn strong{color:var(--amber)}
+code,pre{font-family:Consolas,"Cascadia Mono",monospace}
+code{color:#104f4a;background:#edf5f3;padding:.12em .35em;border-radius:4px;font-size:.92em}
+pre{margin:13px 0 10px;background:var(--code);color:#e4faf5;border-radius:8px;padding:17px 20px;font-size:14px;line-height:1.75;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:2}
+pre code{padding:0;background:none;color:inherit;font-size:inherit}
+.table{margin:16px 0;overflow:auto;border:1px solid var(--edge);border-radius:8px}
+table{width:100%;font-size:15px;border-collapse:collapse;text-align:left;line-height:1.68}
+th,td{padding:11px 14px;vertical-align:top;border-bottom:1px solid var(--edge)}
+tr:last-child td{border-bottom:none}
+th{background:#ecf4f2}
+td:first-child{color:var(--ink);width:21%;font-weight:600}
+small,.tip{color:var(--dim);font-size:14px}
+.checklist{list-style:none;padding:0}
+.checklist li{padding-left:1.55em;position:relative}
+.checklist li:before{content:"□";color:var(--teal);position:absolute;left:0;font-weight:bold}
+footer{display:flex;justify-content:space-between;font-size:14px;gap:12px;color:var(--dim)}
+@media(max-width:950px){
+.layout{display:block;margin-top:16px}
+nav{position:static;max-height:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;padding:0 0 14px}
+nav p,nav .print{display:none}
+nav a{font-size:14px;padding:5px;gap:7px}
+}
+@media(max-width:620px){
+body{font-size:15px}
+.brand span{display:none}
+.layout,.brand{width:94%}
+.brand{padding:12px 0}
+nav,.route{grid-template-columns:repeat(2,minmax(0,1fr))}
+nav a{font-size:13px}
+.cover,section{padding:19px 15px;border-radius:10px;margin-bottom:14px}
+.route{gap:12px 8px}
+.route a{font-size:15px}
+h2{gap:9px}
+h3{font-size:17px}
+pre{font-size:13px;padding:13px}
+th,td{padding:9px 8px}
+td:first-child{width:25%}
+table{font-size:13px}
+.ok,.warn{padding:12px}
+}
+@media print{
+body{background:#fff;color:#172f32;font-size:10.5pt}
+.bar,nav,footer,.route{display:none}
+.layout{display:block;margin:0;width:100%}
+.cover,section{padding:0;margin:0 0 18pt;background:white;color:inherit;border:none}
+.cover h1,.cover .eyebrow,pre,pre code{color:#132f35}
+h2,h3,h4{break-after:avoid}
+pre,tr,.ok,.warn{break-inside:avoid}
+pre{font-size:9pt;border:1px solid #bbc9c6;background:white}
+table{font-size:9pt}
+.table{overflow:visible}
+}
+</style>
+</head>
+<body id="top">
+<header class="bar"><div class="brand"><div><strong>HPC-Lab</strong><span>科研算力管理平台　/　实训手册</span></div><a href="http://127.0.0.1:18746/" target="_blank" rel="noopener">打开本机平台 ↗</a></div></header>
+<div class="layout">
+<nav aria-label="实训目录">
+<p>实训目录</p>
+<a href="#start"><i>01</i>启动与三种角色</a>
+<a href="#account"><i>02</i>开户与双审批</a>
+<a href="#access"><i>03</i>加速权限与调额</a>
+<a href="#cpu"><i>04</i>CPU 作业与日志</a>
+<a href="#gpu"><i>05</i>单卡排队与推理</a>
+<a href="#storage"><i>06</i>存储与恢复</a>
+<a href="#billing"><i>07</i>计量与导出</a>
+<a href="#denied"><i>08</i>拒绝与复原</a>
+<a href="#monitor"><i>09</i>巡检与告警</a>
+<a href="#handover"><i>10</i>上岗交接</a>
+<p class="print">按 Ctrl + P 可打印手册。课程页离线可读，实际操作需本机服务运行。</p>
+</nav>
+<main>
+<div class="cover">
+<p class="eyebrow">HPC-LAB　 /　 运维实训</p>
+<h1>从开通账号到核对月账单</h1>
+<p>模拟一个新成员加入脑组。你将以三种身份完成审批、提交计算任务、恢复一份合成数据，再用 Slurm 记录与计费明细解释每一笔费用。</p>
+<div class="route">
+<a href="#account"><span>01　身份</span>核对用户与组</a>
+<a href="#cpu"><span>02　计算</span>跟踪作业号</a>
+<a href="#storage"><span>03　数据</span>比对 SHA-256</a>
+<a href="#billing"><span>04　对账</span>重算核时与费用</a>
+</div>
+</div>
+
+<section id="start">
+<h2><span>01</span>启动平台，辨认三种角色</h2>
+<ol>
+<li>在学习站目录双击 <code>集群管理平台.cmd</code>，等浏览器打开 <a href="http://127.0.0.1:18746/" target="_blank" rel="noopener">127.0.0.1:18746</a>。手册可从登录页的「平台使用手册」再次打开。</li>
+<li>双击 <code>管理平台账号.cmd</code>，在本机查看初始账号信息。先用 <code>brain02</code> 登录，确认显示普通用户和脑组。个人密码只在本机输入，截图时遮住账号凭据。</li>
+<li>想同时扮演三个角色，可分别使用两个浏览器和其中一个浏览器的隐私窗口。普通标签页会共享同一个会话，切换窗口后先确认当前身份。也可在一个窗口内依次退出、登录。</li>
+<li>打开「资源总览」，记录 <code>c01</code>、<code>c02</code> 的状态与组内额度。先记下变更前的 CPU、GPU、存储和月度 token 数，实验结束需复原。</li>
+</ol>
+<div class="table"><table>
+<thead><tr><th>角色</th><th>初始登录名</th><th>今天要做的事</th></tr></thead>
+<tbody>
+<tr><td>普通用户</td><td><code>brain02</code><br><code>signal02</code></td><td>提交本人作业，浏览组内 NFS，创建练习文件，查看本人账单和申请。</td></tr>
+<tr><td>课题组负责人</td><td><code>brain01</code><br><code>signal01</code></td><td>初审本组申请，申请调额，核对本组账单，以本人身份完成组内备份、校验与恢复。</td></tr>
+<tr><td>管理员</td><td><code>admin</code></td><td>终审开户与加速权限，管理组额度，代表指定成员下发作业，查看全局账单与审计。</td></tr>
+</tbody></table></div>
+<p>四个初始成员都具备加速权限。快速试用时可以直接以 <code>brain02</code> 做<a href="#cpu">第 04 节</a>。要理解权限是如何生效的，请从下一节新建一个账号。</p>
+<h3>准备一个运维核验窗口</h3>
+<p>双击学习站的 <code>Shell.cmd</code>。下文命令均在这个 Linux 终端执行。先确认运维身份、控制节点、当前 UTC 时间和调度器。</p>
+<pre><code>id -un
+hostname
+date -u +%FT%TZ
+scontrol ping
+sinfo -Nh -o '%N|%T|%C|%G'</code></pre>
+<div class="ok"><strong>通过条件　</strong>前两行依次为 <code>trainee</code>、<code>control</code>。控制器为 UP。看到两个节点，只有 c01 注册一份 GPU，CPU 列依次表示已分配、空闲、其他、总量。</div>
+<p class="warn"><strong>身份边界　</strong>Windows 本地操作者可进入实训运维终端。<code>trainee</code> 可通过 <code>lab-as</code> 代表成员操作。请勿把终端、启动器或管理员凭据分发给真实普通用户。练习只用合成数据。</p>
+</section>
+
+<section id="account">
+<h2><span>02</span>申请账号，走完两级审批</h2>
+<p>本节同时追踪三个标识。平台用户名用于网页登录，Linux 用户名决定进程与文件归属，Slurm Account 决定费用进入哪个课题组。</p>
+<ol>
+<li>退出当前会话，点击「申请新账号」。使用尚未注册的用户名，例如 <code>study_brain3</code>。长度 3 至 20 个字符，以小写字母开头，后续可用小写字母、数字或下划线。设置 12 至 72 位独立密码。</li>
+<li>所属课题组选「脑组 · brain」。申请理由可填「练习合成信号均值计算与组内文件编目」。提交申请后记下用户名和申请时间。</li>
+<li>换到 <code>brain01</code> 的「申请与审批」，核对申请人、组别、申请理由，点「审核」并通过初审。此时仍需管理员处理，先别重复提交。</li>
+<li>换到 <code>admin</code> 的「申请与审批」，复核初审意见后完成终审。在「账号与权限」查找申请人，记下实际分配的 Linux 用户名。</li>
+<li>用新用户名和申请时设置的密码登录。脑组可分配 <code>brain03</code> 至 <code>brain09</code>，信号组可分配 <code>signal03</code> 至 <code>signal09</code>。请按页面实际结果替换下方示例。</li>
+</ol>
+<h3>核对 Linux UID、组和 Slurm 关联</h3>
+<pre><code>u=brain03
+g=brain
+id "$u"
+getent passwd "$u" | cut -d: -f1,3,4,6
+lab-as "$u" id
+sacctmgr -nP show assoc where cluster=hpc-lab user="$u" format=User,Account,QOS</code></pre>
+<p>新账户应有独立 UID 和家目录，补充组包含 <code>lab-brain</code>，Slurm 关联包含 <code>brain</code>。同一个项目内的成员使用各自 UID。新成员可以提交 CPU 作业、使用组内存储，尚未获得加速权限。</p>
+<div class="warn"><strong>审批后登录失败　</strong>先检查是否只有初审通过、账号是否停用、用户名是否输成 Linux 映射名。若 Linux 身份已存在但关联缺失，记录申请号、分配名、时间和错误，让管理员核对审计与 SlurmDBD。不要手工接管同名账号。</div>
+</section>
+
+<section id="access">
+<h2><span>03</span>申请加速权限，调整课题组额度</h2>
+<h3>先证明新用户受到限制</h3>
+<ol>
+<li>新用户进入「作业调度」→「提交作业」，尝试选择「GPU 检查」。预期看到尚无 GPU 与 AI 权限的提示，队列中不会产生本次 GPU 作业。</li>
+<li>进入「申请与审批」→「申请加速权限」，理由可填「核验单卡排队并运行一次合成文本推理，输出不超过 96 token」。</li>
+<li>由本组负责人初审，管理员终审。刷新「账号与权限」，在原用户会话中重新打开提交窗口，确认 GPU 检查和大模型推理可提交。</li>
+</ol>
+<h3>做一次可恢复的调额练习</h3>
+<p>以 <code>brain01</code> 打开「申请与审批」→「申请调整额度」。若脑组当前并发 CPU 为 2，可申请临时改为 3，注明「本轮实训结束恢复为 2」。本类申请由管理员一级审核。管理员也可在「资源总览」使用「调整额度」。每次只修改一项，操作前后各读一次。</p>
+<div class="table"><table>
+<thead><tr><th>资源</th><th>实验范围</th><th>如何验证</th></tr></thead>
+<tbody>
+<tr><td>CPU 核数</td><td>每组 1 至 4 核</td><td>组并发上限。单作业另受 QoS 和节点核数限制，signal 单作业最多 1 核。</td></tr>
+<tr><td>GPU</td><td>每组 0 或 1 卡</td><td>0 将限制该组使用 GPU。两个组各设 1 也只能轮流占用唯一的卡。</td></tr>
+<tr><td>存储空间</td><td>brain 32 至 128 MiB<br>signal 32 至 96 MiB</td><td>缩小后必须至少比现有实占多 1 MiB。先看 used_KiB，再核对 hard_MiB。</td></tr>
+<tr><td>月度 token</td><td>0 至 10,000,000</td><td>不能低于本月已用量。生成期间暂缓调整，低余额也可能因上下文预留而拒绝新请求。</td></tr>
+</tbody></table></div>
+<pre><code>sacctmgr -nP show assoc where cluster=hpc-lab account=brain format=Account,User,GrpTRES
+sacctmgr -nP show qos format=Name,MaxTRESPerJob,MaxWall
+lab-storage quota brain
+lab-ai quota brain</code></pre>
+<p>查看 <code>User</code> 为空的账户行。调高 CPU 后应看到对应的 <code>cpu=</code> 数值，同时复查其他资源限制。额度调整会影响整个组，避免在其他人运行任务时做限额演练。</p>
+</section>
+
+<section id="cpu">
+<h2><span>04</span>提交 CPU 作业，读懂一份日志</h2>
+<ol>
+<li>用 <code>brain02</code> 登录，打开「作业调度」→「提交作业」→「CPU 计算」。选择 1 核、60 秒，确认提交后记下作业号。若用管理员代交，先核对执行成员。</li>
+<li>点击「刷新」。等待时看 PENDING 原因，运行中看 RUNNING 和节点，结束后点「查看输出」。短作业可能直接显示已完成。平台列表覆盖近 7 天的平台作业。</li>
+<li>手算合成样本 <code>10,12,11,15,18,14,13,19</code> 的均值与均方根。均值应为 14，均方根为 14.3178，末尾应出现 <code>PASS portal-cpu</code>。</li>
+</ol>
+<h3>用同一个作业号贯穿队列、流水、日志</h3>
+<pre><code>u=brain02
+read -rp '输入刚才的数字作业号 ' j
+squeue -u "$u" -o '%.12i %.14j %.10u %.12T %.8M %R'
+sacct -nPX -j "$j" -o JobIDRaw,User,Account,JobName,State,ElapsedRaw,AllocCPUS,NodeList,ExitCode
+lab-as "$u" cat "/home/$u/.portal-jobs/$j.log"</code></pre>
+<p>若作业仍在排队，暂时没有日志。完结后队列不再显示该作业，SlurmDBD 中应可见 <code>portal-cpu</code>、<code>COMPLETED</code>、<code>0:0</code>。实际核秒使用 <code>ElapsedRaw × AllocCPUS</code>，包括模板运行期间持有分配的等待时间。</p>
+<div class="ok"><strong>取消练习　</strong>再发一个本人 90 秒 CPU 练习作业，只在新记录上点「取消」。刷新到 CANCELLED，用上面的 sacct 命令复查。取消的分配不会进入成功作业试算。若它已经结束，保留真实终态。</div>
+</section>
+<section id="gpu">
+<h2><span>05</span>让两个课题组轮流使用同一张卡</h2>
+<h3>先观察互斥，再做一次真实推理</h3>
+<ol>
+<li>确认「资源总览」中 GPU、Ollama、推理网关可用，两组加速提交均开启。用 <code>squeue</code> 看当前是否有人用卡。正在运行他人作业时先观察，不做抢占。</li>
+<li>用 <code>brain02</code> 提交「GPU 检查」，运行 45 秒。等它显示 RUNNING 后，立即用 <code>signal02</code> 再提交一份 10 秒的 GPU 检查。也可由管理员分别选择这两个执行成员。记下两个作业号。</li>
+<li>运行下面第一组命令，看第一个任务占用 c01、第二个任务等待。两份模板均申请 1 CPU、1 GPU 和一份 <code>ollama</code> 推理许可。待第一个释放后，第二个应自行开始。若第一份已结束，延长到 90 秒再演练。</li>
+</ol>
+<pre><code>squeue -o '%.10i %.11u %.15j %.12T %.10b %R'
+scontrol show licenses
+scontrol -o show node c01 | tr ' ' '\n' | grep -E '^(CfgTRES|AllocTRES)='
+lab-gpu status</code></pre>
+<p>核对设备名、显存占用、温度和使用率。GPU 检查在开始和结束各调用一次 <code>nvidia-smi</code>，日志末行应有 <code>PASS portal-gpu</code>。低利用率也可能对应完整的卡时分配。</p>
+<pre><code>read -rp '输入先后两个作业号，中间用英文逗号隔开 ' pair
+sacct -nPX -j "$pair" -o JobIDRaw,User,Account,State,NodeList,Start,End,AllocTRES,ExitCode</code></pre>
+<p>两行应各有 <code>gres/gpu=1</code>、c01、COMPLETED、0:0。核对第一行 End 不晚于第二行 Start。等待原因可能是 Resources、Licenses 或优先级。此处同时申请了两种资源，仅凭排队不能断定是哪一种限制。</p>
+<h3>调用本地大模型</h3>
+<ol>
+<li>在「作业调度」选择「大模型推理」，输入「用两句话解释 Slurm 中的排队与运行，举一个合成作业例子」。提示词限 1 至 300 字，平台模板最多生成 96 个 token。</li>
+<li>记下作业号，等 COMPLETED 后查看输出。找到模型回答、<code>AI_USAGE</code> 与 <code>PASS ai-ask</code>，记录 <code>job_id</code>、输入输出 token 和金额。首次装载模型可能需要等待。</li>
+<li>运维终端核对以下结果。<code>sacct</code> 给出分配和完成状态，<code>lab-ai detail</code> 给出每次推理的来源、作业号、用量和计费结果。若有多行匹配，逐笔核对。</li>
+</ol>
+<pre><code>read -rp '本次推理作业号 ' j
+m=$(date -u +%Y-%m)
+sacct -nPX -j "$j" -o JobIDRaw,JobName,Account,User,State,NodeList,AllocTRES
+lab-ai detail "$m" brain | awk -F, -v job="$j" 'NR==1 || $6==job'
+lab-ai quota brain</code></pre>
+<p class="tip">若使用信号组，替换命令中的 brain。跨月复核时，把变量 m 改为请求发生时的 UTC 月份。平台账号与 Open WebUI 账号分别管理。</p>
+<div class="warn"><strong>提示 BUSY、QUOTA 或 SLURM_REQUIRED　</strong>依次查队列和许可、组内余额、个人加速授权及作业实际分配。网关为上下文和输出预留空间，短问题使用 96 个输出 token 上限时也至少需要 608 个剩余 token。关闭网页后已开始的生成可能继续计费，先查明细再决定是否重试。</div>
+</section>
+
+<section id="storage">
+<h2><span>06</span>用同一份合成样本完成备份与恢复</h2>
+<p>本轮用 <code>brain01</code> 作为创建人与恢复执行人。练习会创建真实小文件、目录记录和备份版本，保留原件。普通用户可单独练习前两步，管理备份时换到负责人或管理员。</p>
+<ol>
+<li>打开「存储与配额」→「创建练习文件」。记下生成的 <code>raw/portal-brain01-…csv</code> 相对路径、文件所有者和 SHA-256。文件有 12 条合成记录，创建时同时编目。</li>
+<li>用同组 <code>brain02</code> 浏览组内目录，确认能看到用于共享的样本。再用 <code>signal02</code> 登录，核对只能进入本组目录。存储是组内共享范围，个人用量账单不含组存储费。</li>
+<li>回到 <code>brain01</code>，选「新建备份」，等待完成并记下手动版本号。点「备份版本」，对这一个版本执行「校验」。版本时间必须晚于原文件创建时间。</li>
+<li>选择同一版本的「恢复副本」。在「指定原路径」粘贴第一步的相对路径。留空时会选择该版本之前由当前执行人创建的最近一份平台合成样本。管理员代做时必须选中正确执行成员。</li>
+<li>回到文件目录，找到 <code>raw/restored-brain01-…csv</code>。确认原文件仍在、副本路径不同、SHA-256 值相同。副本会单独编目，恢复操作不会覆盖原件。</li>
+</ol>
+<h3>运维端核对挂载、版本与文件内容</h3>
+<pre><code>findmnt -M /shared -o SOURCE,FSTYPE,TARGET
+lab-storage quota brain
+lab-as brain01 lab-catalog list
+lab-backup list brain
+read -rp '粘贴刚才的版本号 ' ver
+lab-backup verify brain "$ver"
+read -rp '原文件相对路径，从 raw/ 开始 ' src
+read -rp '副本相对路径，从 raw/ 开始 ' dst
+lab-as brain01 lab-catalog show "$src"
+lab-as brain01 lab-catalog verify "$dst"
+lab-as brain01 sha256sum "/shared/brain/$src" "/shared/brain/$dst"</code></pre>
+<p>应看到 NFSv4 挂载、同组 XFS 项目限额、备份校验通过以及两个相同的 64 位十六进制摘要。<code>raw</code> 保存原始资料，<code>derived</code> 保存处理结果，<code>release</code> 放经审核的发布副本。生产目录还应记录来源、采集时间、责任人、处理流程版本和授权范围。</p>
+<div class="warn"><strong>恢复失败时　</strong>先核对执行成员、原路径和版本时间，再查剩余空间、版本是否仍保留。摘要不一致时先保留现场记录，让负责人复核。实验自动备份约每 5 分钟运行，手动与自动版本分别最多保留 10 和 8 份。备份与数据均在这台电脑上，主机故障还需异机或离线副本。</div>
+</section>
+
+<section id="billing">
+<h2><span>07</span>按 UTC 月份对账，导出 CSV</h2>
+<ol>
+<li>普通用户打开「用量账单」，选择作业发生的月份，核对本人 Linux 身份和账单。换到本组负责人后，应增加同组成员行与「项目存储」行。</li>
+<li>管理员选择全部课题组查看两组汇总，再分别切换 brain 与 signal 复核。点「导出 CSV」，核对文件中的 UTC 月份、分配秒数、计费秒数、输入输出 token、存储留样和费用。</li>
+<li>只把「成员」与「项目存储」行相加，用「项目小计」和「总计」行做交叉核对。用户筛选结果不包含项目存储。若有迟到的作业记录或进行中的请求，等其完成后再刷新并重新导出。</li>
+</ol>
+<h3>算一个能独立复核的教学例子</h3>
+<p>假设脑组这一个月只完成下表所列任务。采用实验费率 <code>lab-v1</code>，不发起实际扣款。</p>
+<div class="table"><table>
+<thead><tr><th>计费项</th><th>示例数据与算法</th><th>金额（元）</th></tr></thead>
+<tbody>
+<tr><td>CPU</td><td>1 核普通计算 60 秒，加上 GPU 检查的 1 核 10 秒。共 70 核秒 × 3.60 元 / 3600。signal 的单价为 7.20 元每核时。</td><td>0.070000</td></tr>
+<tr><td>GPU</td><td>GPU 检查实际分配 1 卡 10 秒。10 卡秒 × 18 元 / 3600。</td><td>0.050000</td></tr>
+<tr><td>AI 推理</td><td>成功请求输入 40、输出 8 个 token。按输入 2 微元、输出 6 微元计算，(40 × 2 + 8 × 6) / 1,000,000。</td><td>0.000128</td></tr>
+<tr><td>项目存储</td><td>两个 UTC 日最后一次实占均为 64 MiB。64 / 1024 × 2 × 0.03 元每 GiB·日。</td><td>0.003750</td></tr>
+<tr><td>合计</td><td>假设无其他成功请求和有效留样。每项均用实际用量计算。</td><td><strong>0.123878</strong></td></tr>
+</tbody></table></div>
+<h3>为什么分配量可能大于计费量</h3>
+<ul>
+<li><strong>CPU 和 GPU</strong> 采用有效顶层作业分配。作业须正常完成、退出码为 0:0、无暂停且时间一致。按集群与数据库索引去重，跨月按秒切分，失败或未完成记录暂不计入。</li>
+<li><strong>AI</strong> 按请求进入网关时的 UTC 月份和最终用量记账。关联 AI 明细的作业仍显示分配核秒与卡秒，计算费予以剔除。仅按 <code>portal-ai</code> 前缀或 <code>webui</code>、<code>lab-ai</code> 名称识别、缺少明细的作业暂缓并需人工复核。拒绝及上游中断且未取得完整统计的请求显示零费。</li>
+<li><strong>存储</strong> 由平台约每 5 分钟留样，每个 UTC 日只保留每组最后一笔有效 XFS 实占。当天会更新，缺样日期不补算。CSV 中最近实占字节与硬限额分列，只有实占参与计算。留样库位于 <code>/var/lib/hpc-portal/usage</code>。</li>
+</ul>
+<pre><code>m=$(date -u +%Y-%m)
+lab-ai bill "$m" brain
+lab-ai detail "$m" brain
+lab-storage quota brain
+sacct -nPX -a -A brain -S "$m-01T00:00:00" -o JobIDRaw,DBIndex,User,JobName,ElapsedRaw,AllocCPUS,AllocTRES,State,ExitCode</code></pre>
+<div class="ok"><strong>对账顺序　</strong>先核账期、组和 Linux 用户名，再核作业号及终态，最后查金额。旧 CPU 月报只计算核时，按组取整到分。统一试算剔除 AI 重复资源并按行保留九位小数。出现差异先对比口径与秒数，不把两张账单直接相加。</div>
+</section>
+
+<section id="denied">
+<h2><span>08</span>让错误被拒绝，再恢复原状</h2>
+<p>只在本机教学环境操作。先确认没有其他人使用目标账号或调额中的课题组。准备一个自己新开的普通账号，记录初始状态和操作时间。</p>
+<div class="table"><table>
+<thead><tr><th>练习</th><th>预期限制</th><th>复原与证据</th></tr></thead>
+<tbody>
+<tr><td>申请驳回</td><td>让负责人审核一份理由不足的练习申请，选「驳回申请」，填写缺少用途和时限。确认申请显示「已驳回」。</td><td>补足理由后重新申请，通过初审、终审。保留两次申请号及意见。</td></tr>
+<tr><td>加速权限</td><td>管理员在「账号与权限」对有加速授权的练习账号点「收回加速」。刷新后该用户无法再提交 GPU 和 AI 模板。</td><td>重新「授予加速」，再提交一次 5 秒 GPU 检查。若账号起初没有加速权，结束后收回。</td></tr>
+<tr><td>账号停用</td><td>管理员对无运行中作业的独立练习账号点「停用」。用此账号重新登录，应被拒绝。</td><td>点「启用」，再登录并核对原有权限与作业记录。停用期间不删除任何数据。</td></tr>
+<tr><td>非法调额</td><td>输入 31 MiB 的组存储目标值，检查输入限制。或用 signal 账号确认 CPU 模板只提供 1 核。</td><td>关闭对话框，重新读取原值。无有效额度变更时，无需额外调回。</td></tr>
+<tr><td>范围隔离</td><td>普通用户仅见本人账单，负责人只见本组，没有全局筛选权限。组成员可以浏览同组共享文件。</td><td>分别导出三种范围的 CSV，对比用户、组别和存储行。演练材料仅保留所需字段。</td></tr>
+</tbody></table></div>
+<p>完成后用管理员恢复第 03 节变更前的额度，再按同一组命令回读。「审计日志」用来找处理人和时间，作业账本用于核实实际发生的资源分配。浏览器本地拦截的输入可能没有服务端审计记录。</p>
+</section>
+
+<section id="monitor">
+<h2><span>09</span>巡检节点、服务和告警链路</h2>
+<h3>先查故障影响了哪一层</h3>
+<pre><code>date -u +%FT%TZ
+lab-monitor status
+lab-monitor inspect
+lab-monitor alerts
+lab-gpu status
+lab-storage status
+lab-backup status
+sinfo -R
+squeue -o '%.10i %.10u %.12T %R'</code></pre>
+<p>「资源总览」显示的是最近采集状态。检查监控目标为 up、两个节点可接收作业、NFS 与计量网关在线。若监控提示缺测，先查采集器更新时间和服务连通性，保留原始异常值。</p>
+<h3>做一次会自动复原的告警演练</h3>
+<p>先确认没有同类演练。下面的命令仅设置本机教学探针信号，不需要停服务或填满显存。等待终端给出触发与恢复结果，期间可在另一个运维窗口执行 <code>lab-monitor alerts</code>。</p>
+<pre><code>date -u +%FT%TZ
+lab-gpu drill
+lab-monitor history
+lab-monitor alerts</code></pre>
+<p>找到本轮 <code>HpcAiProbeDrill</code> 的 firing 和 resolved，两条记录应有相同指纹与开始时间。终端应显示 <code>PASS ai-drill</code>。Prometheus 负责评估规则，Alertmanager 路由到本机收件箱，Grafana 用于对照指标变化。</p>
+<div class="table"><table>
+<thead><tr><th>症状</th><th>先核对</th><th>下一步</th></tr></thead>
+<tbody>
+<tr><td>平台打不开</td><td>确认同一台电脑、端口 18746 和启动窗口。Windows PowerShell 执行 <code>Test-NetConnection 127.0.0.1 -Port 18746</code>。</td><td>端口不通先看启动报错与 WSL 状态，运行学习站 <code>Check.cmd</code>、<code>Logs.cmd</code>。避免重复点提交。</td></tr>
+<tr><td>长时间排队</td><td>看 <code>squeue</code> 原因、<code>scontrol show licenses</code> 和 c01 已分配资源。</td><td>Resources 等待释放，组额度不足查 GrpTRES，节点异常查 <code>sinfo -R</code>。不取消他人作业。</td></tr>
+<tr><td>模型请求失败</td><td>查看作业输出、GPU 服务与网关、组余额、个人授权，核对请求对应的 AI 明细。</td><td>区分权限、余额、单卡忙和服务异常。已记录成功用量时先交叉核对再决定是否重试。</td></tr>
+<tr><td>共享文件异常</td><td>查 NFS 挂载、XFS 硬限额、所有者、实验版本和校验值。</td><td>挂载失效时暂停写入。发现内容不符时保留原件和目录记录，用已验证的版本恢复至新路径。</td></tr>
+<tr><td>告警未送达</td><td>比较本轮 UTC 时间、规则状态和 <code>lab-monitor history</code> 最新时间。</td><td>先分清指标缺测、规则未满足持续时间、路由错误或收件箱延迟，再复测一次。</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="handover">
+<h2><span>10</span>完成一次可交接的值班记录</h2>
+<p>把 HCIP 数通中的分层排障方法用在集群值班。选一个失败或等待的作业号作为主线，记录受影响范围、分层证据及恢复判据。</p>
+<div class="table"><table>
+<thead><tr><th>排查层次</th><th>本机核验</th><th>上岗后与驻场工程师确认</th></tr></thead>
+<tbody>
+<tr><td>管理与网络</td><td>宿主机端口、控制命名空间、<code>ip -br addr</code>、<code>ip route</code>、<code>getent hosts c01</code>。</td><td>管理网、业务网和存储网的实际拓扑、VLAN、MTU、冗余链路、带外管理与变更权限。</td></tr>
+<tr><td>资源与身份</td><td>同一个 UID、Slurm Account、QoS、TRES、GPU 分配和退出码。</td><td>两套目标集群是否共享身份目录、账户命名、调度策略、GPU 隔离与计费编号。</td></tr>
+<tr><td>数据与恢复</td><td>项目实占、备份最新时间、版本号、恢复副本摘要和耗时。</td><td>批准的数据分类、保留期限、可容忍的数据丢失时间和恢复时长目标、异地恢复责任人。</td></tr>
+<tr><td>费用与审计</td><td>审批号、账户映射、月账单 CSV、收费项以及排除记录。</td><td>学校批准的费率版本、费用减免规则、审批层级、月结复核人、异议与补账流程。</td></tr>
+</tbody></table></div>
+<p class="warn"><strong>实训边界　</strong>两个 Slurm 节点共享本机 WSL 资源和一张物理卡，NFS 使用本地回环。硬件冗余、交换机拥塞、跨机房容灾与生产级多租户隔离，需要在实际设备上另行验收。</p>
+<h3>交接前逐项核对</h3>
+<ul class="checklist">
+<li>记录 UTC 开始与结束时间、发现人、影响课题组、告警指纹或申请号。</li>
+<li>对应平台用户名、Linux 身份和 Slurm 作业号，附终态与退出码。</li>
+<li>列出调额前后值与复原值，确认只取消本人练习作业，待审批事项已注明。</li>
+<li>附存储原路径、副本路径、版本号和校验结果，不附真实数据、密码或会话凭据。</li>
+<li>附账期、导出范围、异常未计费记录、复核金额和留样覆盖日期。</li>
+<li>未恢复的事项写明负责人、下一次核查时间及升级给老师或驻场工程师的条件。退出三个演练会话。</li>
+</ul>
+<h3>值班记录模板</h3>
+<pre><code>日期与时区　________ UTC　　　　　　值班人　________
+对象与影响　组别 / 用户 / 节点 / 受影响服务
+证据编号　　申请号 / JobID / 备份版本 / 告警指纹
+故障表现　　首次发现时间、范围、关键错误原文
+处理过程　　获批操作、原值与新值、回退方式
+恢复验证　　复测时间、终态、摘要、恢复通知
+费用核验　　账期、实际用量、金额、待复核项
+后续跟踪　　责任人、复查时间、升级条件</code></pre>
+</section>
+<footer><span>HPC-Lab · 本机教学环境 · 计量采用 UTC</span><a href="#top">返回顶部 ↑</a></footer>
+</main>
+</div>
+</body>
+</html>

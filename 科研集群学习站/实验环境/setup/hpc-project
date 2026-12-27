@@ -1,0 +1,292 @@
+#!/usr/bin/python3 -I
+"""Root-only, fixed-scope file permissions for the dedicated HPC-Lab classroom."""
+import datetime
+import fcntl
+import grp
+import json
+import os
+from pathlib import Path
+import pwd
+import secrets
+import stat
+import subprocess
+import time
+import sys
+
+PROJECTS = ("brain", "signal")
+USERS = tuple(project + suffix for project in PROJECTS for suffix in ("01", "02"))
+BASE = Path("/srv/projects")
+STATE = Path("/var/lib/hpc-lab/projects")
+RECORD = STATE / "identities.json"
+ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C.UTF-8", "TZ": "UTC"}
+
+
+def ensure(ok, message):
+    if not ok:
+        raise RuntimeError(message)
+
+
+def group(project):
+    return "lab-" + project
+
+
+def exists(fn, name):
+    try:
+        fn(name)
+    except KeyError:
+        return False
+    return True
+
+
+def run(*cmd):
+    subprocess.run(cmd, env=ENV, cwd="/", stdin=subprocess.DEVNULL, check=True, timeout=20)
+
+
+def members(project):
+    return set(grp.getgrnam(group(project)).gr_mem)
+
+
+def identities():
+    data = {}
+    for u in USERS:
+        user = pwd.getpwnam(u)
+        ensure(user.pw_uid >= 1000 and user.pw_gid == grp.getgrnam(u).gr_gid
+               and user.pw_dir == "/home/" + u, "unexpected identity: " + u)
+        data[u] = [user.pw_uid, user.pw_gid]
+    for p in PROJECTS:
+        data[group(p)] = grp.getgrnam(group(p)).gr_gid
+    return data
+
+
+def audit(action, user="-", project="-", outcome="OK"):
+    row = [datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+           action, user, project, outcome]
+    with (STATE / "history.tsv").open("a", encoding="utf-8") as fp:
+        fp.write("\t".join(row) + "\n")
+
+
+def safe_dir(path):
+    info = path.lstat()
+    ensure(stat.S_ISDIR(info.st_mode) and info.st_uid == 0, "unexpected directory: " + str(path))
+
+
+def setup():
+    first = not (STATE / "planned").exists()
+    if first:
+        # Never adopt pre-existing system users, groups or project paths.
+        for u in USERS:
+            ensure(not exists(pwd.getpwnam, u) and not exists(grp.getgrnam, u)
+                   and not os.path.lexists("/home/" + u), "identity already exists: " + u)
+        for p in PROJECTS:
+            ensure(not exists(grp.getgrnam, group(p)) and not os.path.lexists(BASE / p),
+                   "project already exists: " + p)
+        (STATE / "planned").touch(mode=0o600, exist_ok=False)
+    BASE.mkdir(mode=0o755, exist_ok=True)
+    safe_dir(BASE)
+    ensure(not BASE.stat().st_mode & 0o022, "project parent must not be writable by members")
+    os.chmod(BASE, 0o755)
+    for p in PROJECTS:
+        if not exists(grp.getgrnam, group(p)):
+            run("/usr/sbin/groupadd", group(p))
+    for u in USERS:
+        if not exists(pwd.getpwnam, u):
+            run("/usr/sbin/useradd", "-m", "-U", "-s", "/bin/bash", u)
+        h = Path("/home") / u
+        st = h.lstat()
+        ensure(stat.S_ISDIR(st.st_mode) and st.st_uid == pwd.getpwnam(u).pw_uid,
+               "unexpected home: " + u)
+        os.chmod(h, 0o700)
+    if not RECORD.exists():
+        for u in USERS:
+            p = u[:-2]
+            if u not in members(p):
+                run("/usr/bin/gpasswd", "-a", u, group(p))
+        with RECORD.open("x", encoding="utf-8") as fp:
+            json.dump(identities(), fp)
+    for p in PROJECTS:
+        path = BASE / p
+        path.mkdir(mode=0o700, exist_ok=True)
+        safe_dir(path)
+        gid = grp.getgrnam(group(p)).gr_gid
+        os.chown(path, 0, gid)
+        run("/usr/bin/setfacl", "-b", "-k", str(path))
+        os.chmod(path, 0o3770)
+        run("/usr/bin/setfacl", "-m", "d:u::rwx,d:g::rwx,d:m::rwx,d:o::---", str(path))
+        proof = path / ".lab-proof"
+        if not os.path.lexists(proof):
+            fd = os.open(proof, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o640)
+            with os.fdopen(fd, "w", encoding="utf-8") as fp:
+                os.fchown(fd, 0, gid)
+                os.fchmod(fd, 0o640)
+                fp.write("HPC-Lab " + p + "\n")
+        st = proof.lstat()
+        ensure(stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and st.st_uid == 0
+               and st.st_gid == gid and stat.S_IMODE(st.st_mode) == 0o640,
+               "unexpected proof file: " + str(proof))
+    audit("initialize" if first else "recheck")
+    print("PASS project-init")
+
+
+# All reads and writes of member-controlled files run after dropping privileges.
+PROBE = r"""
+import os, sys
+op, root, name, project = sys.argv[1:]
+os.umask(0o077)
+sample = root + "/" + name
+if op == "read":
+    with open(root+"/.lab-proof", "r") as f:
+        if f.read() != "HPC-Lab " + project + "\n":
+            raise RuntimeError("bad proof")
+elif op == "create":
+    fd = os.open(sample, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o666)
+    try:
+        os.write(fd, b"first\n")
+    finally:
+        os.close(fd)
+elif op == "peer":
+    fd = os.open(sample, os.O_RDWR | os.O_APPEND | os.O_NOFOLLOW)
+    try:
+        if os.read(fd, 20) != b"first\n":
+            raise RuntimeError("unexpected sample")
+        os.write(fd, b"peer\n")
+    finally:
+        os.close(fd)
+elif op == "confirm":
+    if open(sample, "rb").read() != b"first\npeer\n":
+        raise RuntimeError("missing peer data")
+elif op == "remove":
+    os.unlink(sample)
+"""
+
+
+def probe(user, p, action, name):
+    record = pwd.getpwnam(user)
+    code = "try:\n" + "\n".join("    " + line for line in PROBE.splitlines())
+    code += "\nexcept PermissionError:\n    raise SystemExit(73)\n"
+    r = subprocess.run(["/usr/bin/python3", "-I", "-c", code, action,
+                        str(BASE / p), name, p], env=ENV, cwd="/", user=record.pw_uid,
+                       group=record.pw_gid, extra_groups=os.getgrouplist(user, record.pw_gid),
+                       stdin=subprocess.DEVNULL, timeout=5)
+    ensure(r.returncode in (0, 73), "probe failed: " + action)
+    return r.returncode == 0
+
+
+def mounted():
+    return (os.uname().nodename == "control" and os.path.ismount("/shared")
+            and not os.path.samefile("/proc/self/ns/net", "/proc/1/ns/net")
+            and not os.path.samefile("/proc/self/ns/mnt", "/proc/1/ns/mnt"))
+
+
+def invalidate_nfs_groups():
+    # Ubuntu rpc.mountd uses manage-gids. Only expire the private lab's
+    # supplementary group mapping after a change, never flush host caches.
+    if mounted():
+        cache = Path("/proc/net/rpc/auth.unix.gid/flush")
+        cache.write_text(str(int(time.time())+1)+"\n",encoding="ascii")
+
+
+def check_nfs(user, p, expected):
+    if not mounted():
+        return
+    record = pwd.getpwnam(user)
+    verify = """import os,sys
+try:
+    os.close(os.open(sys.argv[1],os.O_DIRECTORY|os.O_RDONLY|os.O_NOFOLLOW))
+except PermissionError:
+    raise SystemExit(73)
+"""
+    for _ in range(5):
+        r = subprocess.run(["/usr/bin/python3","-I","-c",verify,"/shared/"+p+"/raw"],
+            env=ENV,cwd="/",user=record.pw_uid,group=record.pw_gid,
+            extra_groups=os.getgrouplist(user,record.pw_gid),stdin=subprocess.DEVNULL,timeout=4)
+        if r.returncode == (0 if expected else 73):
+            print("NFS",user,p,"ALLOW" if expected else "DENY",flush=True)
+            return
+        time.sleep(.4)
+    raise RuntimeError("NFS permission has not converged. Check group cache and active sessions.")
+
+
+def check(user, p):
+    expected = user in members(p)
+    name = ".check-" + secrets.token_hex(12)
+    read = probe(user, p, "read", name)
+    write = probe(user, p, "create", name)
+    if write:
+        ensure(probe(user, p, "remove", name), "cleanup denied")
+    result = "ALLOW" if read and write else "DENY" if not (read or write) else "PARTIAL"
+    print(user, p, result, "read=" + str(int(read)), "write=" + str(int(write)), flush=True)
+    ensure(read == write == expected, "membership and live permissions differ")
+    check_nfs(user,p,expected)
+
+
+def verify():
+    for p in PROJECTS:
+        for user in USERS:
+            check(user, p)
+        peers = sorted(members(p) & set(USERS))
+        if len(peers) >= 2:
+            for author, peer in [peers[:2], peers[1::-1]]:
+                name = ".pair-" + secrets.token_hex(12)
+                ensure(probe(author, p, "create", name), "member creation denied")
+                try:
+                    ensure(probe(peer, p, "peer", name), "peer cannot read and append")
+                    ensure(probe(author, p, "confirm", name), "author cannot verify")
+                    print("SHARE", p, author, "->", peer, "OK")
+                finally:
+                    ensure(probe(author, p, "remove", name), "cleanup denied")
+    print("PASS project-verify")
+
+
+def main():
+    os.umask(0o077)
+    ensure(os.geteuid() == 0, "use lab-admin project from trainee")
+    ensure("ClusterName=hpc-lab" in Path("/etc/slurm/slurm.conf").read_text().splitlines()
+           and Path("/usr/local/sbin/hpc-lab").is_file()
+           and "microsoft" in os.uname().release.lower(), "dedicated HPC-Lab only")
+    args = sys.argv[1:]
+    init = args == ["_init"]
+    if init:
+        ensure(os.getenv("WSL_DISTRO_NAME") in ("HPC-Lab", "HPC-Lab-Test"), "wrong distro")
+        STATE.mkdir(mode=0o700, exist_ok=True)
+    safe_dir(STATE)
+    ensure(stat.S_IMODE(STATE.stat().st_mode) == 0o700, "unsafe project registry")
+    with (STATE / "lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if RECORD.is_file():
+            ensure(json.loads(RECORD.read_text()) == identities(), "identity drift, review manually")
+        elif not init:
+            raise RuntimeError("uninitialized lab")
+        if init:
+            setup()
+        elif args == ["status"]:
+            for p in PROJECTS:
+                print(p, group(p), str(BASE / p), oct(stat.S_IMODE((BASE/p).stat().st_mode)),
+                      "members=" + ",".join(sorted(members(p))))
+        elif args == ["history"]:
+            print("UTC\tACTION\tUSER\tPROJECT\tRESULT")
+            print("\n".join((STATE / "history.tsv").read_text().splitlines()[-30:]))
+        elif args == ["verify"]:
+            verify()
+        elif (len(args) == 3 and args[0] in ("check", "grant", "revoke")
+              and args[1] in USERS and args[2] in PROJECTS):
+            action, u, p = args
+            if action != "check":
+                should_join = action == "grant"
+                changed = (u in members(p)) != should_join
+                if changed:
+                    run("/usr/bin/gpasswd", "-a" if should_join else "-d", u, group(p))
+                ensure((u in members(p)) == should_join, "membership update failed")
+                audit(action, u, p, "CHANGED" if changed else "UNCHANGED")
+                invalidate_nfs_groups()
+                print("New sessions only. Review existing jobs, open handles and file ownership.")
+            check(u, p)
+        else:
+            raise RuntimeError("status | history | verify | check/grant/revoke USER PROJECT")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (RuntimeError, OSError, KeyError, ValueError, subprocess.SubprocessError) as exc:
+        print("hpc-project:", exc, file=sys.stderr)
+        sys.exit(1)

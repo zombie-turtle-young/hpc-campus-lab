@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#103638">
+  <title>科研算力管理平台 · HPC-Lab</title>
+  <link rel="icon" href="./mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./app.js" defer></script>
+</head>
+<body>
+<svg class="sprites" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="overview" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+  <symbol id="tasks" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m6 9 3 3-3 3m7 0h5"/></symbol>
+  <symbol id="drive" viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="8" ry="3.5"/><path d="M4 6v12a8 3.5 0 0 0 16 0V6M4 12a8 3.5 0 0 0 16 0"/></symbol>
+  <symbol id="invoice" viewBox="0 0 24 24"><path d="M5 21V3l3 2 4-2 4 2 3-2v18l-3-2-4 2-4-2zM9 9h6m-6 5h4"/></symbol>
+  <symbol id="people" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 20a7 6 0 0 1 14 0M16 4a4 4 0 0 1 0 8m2 3q4 1 4 5"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="M8 5H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-3M8 13l3 3 5-6"/><rect x="8" y="2" width="8" height="5" rx="2"/></symbol>
+  <symbol id="history" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 1 6M3 5v6h6m3-4v6l4 2"/></symbol>
+  <symbol id="refresh" viewBox="0 0 24 24"><path d="M20 11A8 8 0 0 0 5 8l-2 3m0 0V5m0 6h6m-5 2a8 8 0 0 0 15 3l2-3m0 0v6m0-6h-6"/></symbol>
+  <symbol id="chip" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3M9 9h6v6H9z"/></symbol>
+  <symbol id="node" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M7 6.5h.5m4 0H17M7 17.5h.5m4 0H17"/></symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+  <symbol id="plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></symbol>
+  <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></symbol>
+  <symbol id="menu" viewBox="0 0 24 24"><path d="M3 5h18M3 12h18M3 19h18"/></symbol>
+  <symbol id="exit" viewBox="0 0 24 24"><path d="M10 4H4v16h6m4-13 5 5-5 5m-5-5h10"/></symbol>
+  <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+  <symbol id="eye" viewBox="0 0 24 24"><path d="M2 12q10-16 20 0-10 16-20 0Z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="shield" viewBox="0 0 24 24"><path d="m12 2 8 3v6q0 6-8 11-8-5-8-11V5zM8 12l3 3 5-6"/></symbol>
+  <symbol id="pulse" viewBox="0 0 24 24"><path d="M2 12h5l3-9 4 18 3-9h5"/></symbol>
+</svg>
+<noscript>请启用浏览器的 JavaScript 以登录本机平台。</noscript>
+<div id="signin">
+  <section class="intro">
+    <div class="brand"><img src="./mark.svg" alt="" width="42" height="42">HPC-Lab</div>
+    <div class="welcome">
+      <div class="eyebrow">科研计算平台 · 本机教学环境</div>
+      <h1>科研算力管理平台</h1>
+      <p>查看集群资源，提交计算作业，核对课题组用量。</p>
+      <svg class="fabric" viewBox="0 0 480 195" fill="none" aria-hidden="true">
+        <defs>
+          <pattern id="dots" width="18" height="18" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1" fill="#99e2d4" opacity=".22"/></pattern>
+          <g id="server"><rect width="118" height="29" rx="5" fill="#174c4c" stroke="#69d0b6"/><path d="M15 14h4m10 0h4m12 0h4" stroke="#86f4d5" stroke-width="4" stroke-linecap="round"/><path d="M73 11h30m-30 7h30" stroke="#58b69f"/></g>
+        </defs>
+        <rect width="480" height="195" fill="url(#dots)"/>
+        <g stroke="#4d958b" stroke-width="1.5"><path d="M135 98h209M135 44h33q12 0 12 12v82q0 12-12 12h-33M345 44h-33q-12 0-12 12v82q0 12 12 12h33"/></g>
+        <g fill="#86f4d5"><circle cx="180" cy="98" r="4"/><circle cx="300" cy="98" r="4"/></g>
+        <use href="#server" x="17" y="29"/><use href="#server" x="17" y="83"/><use href="#server" x="17" y="137"/>
+        <use href="#server" x="345" y="29"/><use href="#server" x="345" y="83"/><use href="#server" x="345" y="137"/>
+        <rect x="207" y="65" width="66" height="66" rx="14" fill="#087768" stroke="#68d8b6"/>
+        <path d="m219 89 21-12 21 12-21 12z" stroke="white" stroke-width="3" stroke-linejoin="round"/>
+        <path d="m219 99 21 12 21-12m-42 10 21 12 21-12" stroke="#9ef4d8" stroke-width="3" stroke-linejoin="round"/>
+      </svg>
+    </div>
+    <div class="introFoot">Slurm　 ·　 NFS　 ·　 Ollama</div>
+  </section>
+  <section class="entry">
+    <form id="signForm" method="post">
+      <h2>账号登录</h2>
+      <p class="muted">已有教学账号可在本机打开「管理平台账号.cmd」查看。</p>
+      <label for="loginName">用户名</label>
+      <input id="loginName" name="username" autocomplete="username" autocapitalize="off" spellcheck="false" required maxlength="20" placeholder="输入你的用户名">
+      <label for="loginPassword">密码</label>
+      <div class="passField"><input id="loginPassword" type="password" name="password" required autocomplete="current-password" placeholder="输入密码"><button id="showPass" class="iconButton" type="button" aria-pressed="false" aria-label="显示密码"><svg class="icon"><use href="#eye"/></svg></button></div>
+      <div class="error" role="alert" id="loginError" hidden></div>
+      <button type="submit" class="primary" id="signButton">登录平台 <svg class="icon"><use href="#arrow"/></svg></button>
+      <div class="signLinks"><button type="button" class="link" data-act="register">申请新账号</button><a target="_blank" rel="noreferrer" href="/guide">平台使用手册 ↗</a></div>
+      <p class="security"><svg class="icon"><use href="#shield"/></svg>请只使用合成数据，勿录入真实科研资料和个人信息。</p>
+    </form>
+  </section>
+</div>
+<div id="workspace" hidden>
+  <button id="shade" aria-label="关闭导航" tabindex="-1"></button>
+  <aside id="sidebar">
+    <div class="brand"><img src="./mark.svg" alt="" width="38" height="38"><div>HPC-Lab<small>科研算力管理平台</small></div></div>
+    <nav id="navigation" aria-label="管理平台"></nav>
+    <div class="sideFoot"><svg class="icon"><use href="#shield"/></svg>本机教学环境</div>
+  </aside>
+  <div class="desk">
+    <header class="topbar">
+      <button id="menuButton" type="button" class="iconButton" aria-controls="sidebar" aria-label="打开导航" aria-expanded="false"><svg class="icon"><use href="#menu"/></svg></button>
+      <div class="crumb">工作台　/　<b id="crumb"></b></div>
+      <div class="identity" id="identity"></div>
+      <button id="password" class="link" data-act="password">修改密码</button>
+      <button id="logout" class="outline"><svg class="icon"><use href="#exit"/></svg>退出</button>
+    </header>
+    <main>
+      <div class="pageHead"><div><h1 id="title" tabindex="-1"></h1><p id="subtitle" class="muted"></p></div><div id="tools" class="actions"></div></div>
+      <div class="error" id="pageError" role="alert" hidden></div>
+      <div id="content"></div>
+    </main>
+  </div>
+</div>
+<dialog id="modal" aria-labelledby="modalTitle"></dialog>
+<div class="notice" id="notice" role="status" hidden></div>
+</body>
+</html>

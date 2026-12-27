@@ -1,0 +1,17 @@
+global:
+  resolve_timeout: 1m
+route:
+  receiver: local-lab
+  group_by: [alertname, node, collector, project, account, service, gpu]
+  group_wait: 1s
+  group_interval: 2s
+  repeat_interval: 10m
+receivers:
+  - name: local-lab
+    webhook_configs:
+      - url: http://127.0.0.1:19100/alerts
+        send_resolved: true
+        http_config:
+          authorization:
+            type: Bearer
+            credentials_file: /etc/hpc-monitor/hook.token

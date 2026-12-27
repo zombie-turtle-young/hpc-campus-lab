@@ -1,0 +1,118 @@
+groups:
+  - name: hpc-lab
+    interval: 2s
+    rules:
+      - alert: HpcNodeUnavailable
+        expr: hpc_node_available{job="hpc-lab"} == 0
+        for: 4s
+        labels:
+          severity: warning
+        annotations:
+          summary: '{{ $labels.node }} 暂不可调度'
+          description: '用 sinfo -R 和 scontrol show node {{ $labels.node }} 复核状态及原因。确认维护工单和在跑作业后再处理。'
+      - alert: HpcCollectorDown
+        expr: hpc_collector_up{job="hpc-lab",collector!="ai"} == 0
+        for: 10s
+        labels:
+          severity: warning
+        annotations:
+          summary: '{{ $labels.collector }} 采集失败'
+          description: '检查 /snapshot 的 errors、Slurm 控制器和记账服务。缺测不代表当前用量为零。'
+      - alert: HpcExporterDown
+        expr: (up{job="hpc-lab"} == 0) or (time() - hpc_snapshot_timestamp_seconds{job="hpc-lab"} > 15)
+        for: 10s
+        labels:
+          severity: critical
+        annotations:
+          summary: 'HPC 采集服务无响应或快照已过期'
+          description: '检查 Prometheus Targets、19100 端口和采集进程。服务完全退出时同进程的本地通知收件箱也将不可用，先查 Alertmanager。'
+      - alert: HpcMemoryHigh
+        expr: hpc_host_memory_percent{job="hpc-lab"} > 90
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: '共享 WSL 内存使用率持续超过 90%'
+          description: '用 free -h 检查可用内存，结合近期作业核对异常增长。请勿通过耗尽内存进行演练。'
+      - alert: HpcDiskHigh
+        expr: hpc_host_disk_percent{job="hpc-lab"} > 90
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'WSL 根文件系统使用率持续超过 90%'
+          description: '先检查 df -h / 和 df -i /。确认数据归属和备份后再安排容量处理。'
+      - alert: HpcStorageQuotaHigh
+        expr: hpc_storage_quota_used_bytes / hpc_storage_quota_limit_bytes >= 0.85
+        for: 4s
+        labels: {severity: warning}
+        annotations: {summary: '{{ $labels.project }} 存储配额已达 85%', description: '用 lab-storage status 核对项目、使用量和硬限额。先核准归属与保留策略。'}
+      - alert: HpcStorageIntegrity
+        expr: hpc_storage_integrity_errors > 0
+        for: 6s
+        labels: {severity: critical}
+        annotations: {summary: '{{ $labels.project }} 登记文件缺失或校验异常', description: '用项目身份复核登记记录和 SHA-256，保留现场后从已验证版本恢复。'}
+      - alert: HpcStorageNfsDown
+        expr: hpc_storage_nfs_up == 0
+        for: 8s
+        labels: {severity: critical}
+        annotations: {summary: 'NFS 挂载、2049 端口或文件系统检查失败', description: '先暂停写入，核实 findmnt -M /shared 和服务日志。'}
+      - alert: HpcStorageProbeFailed
+        expr: hpc_storage_probe_errors > 0
+        for: 12s
+        labels: {severity: warning}
+        annotations: {summary: '存储采集项不完整', description: '查看 lab-storage status 中的 WARN 和存储日志。'}
+      - alert: HpcStorageBackup
+        expr: (hpc_storage_backup_ok == 0) or (time() - hpc_storage_last_auto_seconds > 420)
+        for: 15s
+        labels: {severity: critical}
+        annotations: {summary: '{{ $labels.project }} 备份失败或自动备份已超过 7 分钟', description: '用 lab-backup status 和 list 核实最新成功版本和剩余空间。'}
+      - alert: HpcAiProbeDrill
+        expr: hpc_ai_probe_drill{job="hpc-lab"} == 1
+        for: 4s
+        labels: {severity: warning}
+        annotations:
+          summary: 'AI 本机通知链路演练'
+          description: '仅检验 AI 探针到本机收件箱的告警和恢复，不占满显存、不停止服务。核对 lab-monitor history 中本轮指纹和开始时间。'
+      - alert: HpcAiQuotaHigh
+        expr: hpc_ai_month_tokens{job="hpc-lab"} / (hpc_ai_month_quota{job="hpc-lab"} > 0) >= 0.85
+        for: 4s
+        labels: {severity: warning}
+        annotations:
+          summary: '{{ $labels.account }} 当月 AI 额度已用至少 85%'
+          description: '核对累计输入、输出 token 与对应组当月限额，检查是否有新的作业或网页请求。演练后恢复获批限额。'
+      - alert: HpcAiCollectorDown
+        expr: hpc_collector_up{job="hpc-lab",collector="ai"} == 0
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: 'AI 采集异常持续两分钟'
+          description: '先检查 lab-monitor status 及 AI 探针时间。缺测期间无法据此判断设备或服务故障。'
+      - alert: HpcAiServiceDown
+        expr: hpc_ai_service_up{job="hpc-lab"} == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: 'AI 服务 {{ $labels.service }} 不可达已持续两分钟'
+          description: '先确定受影响的服务，检查本机进程、监听状态与服务日志。恢复后用已授权账户发送最短合成测试请求。'
+      - alert: HpcAiMeterDown
+        expr: hpc_ai_meter_up{job="hpc-lab"} == 0
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: 'AI 计量快照缺失、过期或格式异常'
+          description: '检查网关与月度账本，暂停出账并核对实际调用。缺少样本的时间段不能按零费用结算。'
+      - alert: HpcAiGpuMissing
+        expr: hpc_ai_gpu_up{job="hpc-lab"} == 0
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: '设备 {{ $labels.gpu }} 的 GPU 监测数据缺失两分钟'
+          description: '检查宿主机驱动和 GPU 采集。只有设备可见不代表模型在使用显卡，另核实 Ollama 报告的模型显存。'
+      - alert: HpcAiVramHigh
+        expr: hpc_ai_gpu_memory_used_bytes{job="hpc-lab"} / (hpc_ai_gpu_memory_total_bytes{job="hpc-lab"} > 0) >= 0.90
+        for: 90s
+        labels: {severity: warning}
+        annotations:
+          summary: '设备 {{ $labels.gpu }} 整卡显存占用连续 90 秒达到 90%'
+          description: '检查宿主机其他程序和模型驻留，核实上下文长度和并发限制。勿用耗尽显存的方法演练。'

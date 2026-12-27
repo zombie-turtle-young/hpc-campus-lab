@@ -1,0 +1,28 @@
+# Local two-node teaching lab only. Use longer intervals on a shared scheduler.
+global:
+  scrape_interval: 2s
+  scrape_timeout: 1s
+  evaluation_interval: 2s
+
+rule_files:
+  - rules.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ['127.0.0.1:19093']
+
+scrape_configs:
+  - job_name: hpc-lab
+    static_configs:
+      - targets: ['127.0.0.1:19100']
+        labels:
+          cluster: hpc-lab
+  - job_name: prometheus
+    scrape_interval: 15s
+    static_configs:
+      - targets: ['127.0.0.1:19090']
+  - job_name: alertmanager
+    scrape_interval: 10s
+    static_configs:
+      - targets: ['127.0.0.1:19093']

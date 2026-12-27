@@ -1,0 +1,37 @@
+#!/usr/bin/python3 -I
+"""Read-only shared sensor view and single guarded alarm rehearsal."""
+import pathlib,json,sys,time,os,pwd,subprocess as sp,socket
+def request(op):
+    with socket.socket(socket.AF_UNIX) as s:
+        s.settimeout(5)
+        s.connect('/run/hpc-ai-check.sock')
+        s.sendall(json.dumps([op]).encode()+b'\n')
+        if s.recv(32).strip()!=b'OK':raise RuntimeError('操作未授权或已有演练。')
+def main(argv):
+    if argv==['drill']:
+        start=int(time.time())
+        request('drill')
+        try:
+            sp.run(['lab-monitor','ai-wait','drill','firing',str(start)],check=True,timeout=75)
+        finally:request('clear')
+        sp.run(['lab-monitor','ai-wait','drill','resolved',str(start)],check=True,timeout=75)
+        print('PASS ai-drill')
+        return
+    if argv not in (['status'],['json'],[]):sys.exit('lab-gpu status | json | drill')
+    f=pathlib.Path('/run/hpc-ai-status.json')
+    data=json.loads(f.read_text())
+    if abs(time.time()-data['timestamp'])>30:sys.exit('GPU probe stale')
+    if argv==['json']:print(json.dumps(data,ensure_ascii=False));return
+    print('HPC-Lab',data['model'],'ctx=2048 concurrency=1')
+    for k,v in data['services'].items():print(k,'UP' if v else 'DOWN')
+    g=data.get('gpu')
+    if g:print(g['name'],'used/total MiB',g['used_mib'],g['total_mib'],'util %',g['util_pct'],'temp C',g['temp_c'],'power W',g['power_w'])
+    else:print('GPU sensor unavailable')
+    model=data.get('loaded')
+    if model:print('Ollama model GPU MiB',round(model['size_vram']/1048576,1),'total MiB',round(model['size']/1048576,1))
+    else:print('Model idle or not loaded')
+    print('Slurm license ollama:1 | global shared inference endpoint | drill',data['drill'])
+    if g and all(data['services'].values()):print('PASS gpu-status')
+    else:sys.exit('WARN gpu-status')
+try:main(sys.argv[1:])
+except Exception as e:sys.exit('lab-gpu: '+str(e)[:180])

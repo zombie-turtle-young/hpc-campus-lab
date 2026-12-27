@@ -1,0 +1,339 @@
+#!/usr/bin/python3 -I
+"""Local teaching ledger for SlurmDBD. Read-only collection, UTC, CPU allocations."""
+import argparse
+import csv
+import hashlib
+import html
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from collections import Counter, defaultdict
+from datetime import datetime, timezone
+from decimal import Decimal, ROUND_HALF_UP
+from pathlib import Path
+
+UTC = timezone.utc
+RATE_FILE = Path("/etc/hpc-lab/rates.json")
+SCHEMA = "hpc-lab-bill-1"
+FMT = "%Y-%m-%dT%H:%M:%S"
+FIELDS = "Cluster,Account,User,JobIDRaw,DBIndex,Submit,Start,End,ElapsedRaw,AllocCPUS,State,ExitCode,Suspended".split(",")
+JOBS = "month,cluster,account,user,job_id,db_index,submit_utc,start_utc,end_utc,slice_start_utc,slice_end_utc,alloc_cpus,seconds,cpu_seconds,cpu_hours,rate_yuan_per_cpu_hour,amount_yuan,version,state,exit_code".split(",")
+GROUPS = "month,cluster,account,jobs,cpu_seconds,cpu_hours,rate_yuan_per_cpu_hour,amount_yuan,version".split(",")
+HELD = "source_line,cluster,account,user,job_id,db_index,state,exit_code,reason,explanation".split(",")
+FILES = ("bill.html","summary.csv","jobs.csv","exceptions.csv","source.psv","rates.json","manifest.json")
+NAMES = re.compile(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,63}\Z")
+REASON = {
+    "STEP":"作业步骤已由分配记录覆盖",
+    "DUPLICATE":"同一库索引出现相同记录，仅计一次",
+    "CONFLICT":"同一集群和库索引的数据不一致，整组暂缓",
+    "IDENTITY":"集群、账户、用户或标识字段无效",
+    "UNRATED":"课题组未设置费率，需补充审批依据",
+    "ACTIVE":"未完成作业，等待终态后重算",
+    "UNSUCCESSFUL":"未成功完成，按实训规则暂不计费",
+    "EXIT_CODE":"退出码需要复核",
+    "SUSPENDED":"暂停时长不为零或未知，需另核有效时段",
+    "TIME":"时间缺失、时序异常或历时不一致",
+    "CPU":"分配的 CPU 数无效",
+    "OUTSIDE":"分配区间与本月没有重叠"
+}
+ACTIVE = {"PENDING","RUNNING","CONFIGURING","COMPLETING","SUSPENDED","RESIZING","STAGE_OUT","REQUEUED"}
+def utcnow():
+    return datetime.now(UTC)
+
+def iso(t):
+    return t.strftime(FMT)+"Z"
+
+def parse(t):
+    return datetime.strptime(t,FMT).replace(tzinfo=UTC)
+
+def window(month):
+    if not re.fullmatch(r"(?:19[7-9]\d|20\d\d)-(?:0[1-9]|1[012])",month):
+        raise ValueError("账期格式应为 YYYY-MM，如 2026-04")
+    year, m = map(int,month.split("-"))
+    return datetime(year,m,1,tzinfo=UTC), datetime(year + (m==12),m%12+1,1,tzinfo=UTC)
+
+def nodup(pairs):
+    result = {}
+    for k,v in pairs:
+        if k in result:
+            raise ValueError("费率配置中有重复字段 "+k)
+        result[k] = v
+    return result
+
+def rates_from(raw):
+    d = json.loads(raw,object_pairs_hook=nodup,parse_float=Decimal)
+    if not isinstance(d,dict) or d.get("currency")!="CNY" or not NAMES.fullmatch(str(d.get("version",""))):
+        raise ValueError("费率配置缺少版本或币种不是 CNY")
+    accounts = d.get("accounts")
+    if not isinstance(accounts,dict) or not accounts:
+        raise ValueError("accounts 需包含费率")
+    out = {}
+    for name,v in accounts.items():
+        if not NAMES.fullmatch(name) or not re.fullmatch(r"\d{1,7}(?:\.\d{1,6})?",str(v)):
+            raise ValueError("费率须为非负数，最多六位小数；请检查 "+name)
+        out[name] = Decimal(str(v))
+    return str(d["version"]),out
+
+def fixed(value,places=6):
+    return format(Decimal(value).quantize(Decimal(1).scaleb(-places),rounding=ROUND_HALF_UP),"f")
+
+def rows_of(source,account=None,user=None):
+    output=[]
+    for line,text in enumerate(source.splitlines(),1):
+        if not text.strip():
+            continue
+        fields=text.split("|")
+        if len(fields)!=len(FIELDS):
+            raise ValueError(f"第 {line} 条 sacct 数据列数不符，请确认 sacct 字段及 SlurmDBD 连通性")
+        r=dict(zip(FIELDS,(s.strip() for s in fields)))
+        if (account and account!=r["Account"]) or (user and user!=r["User"]):
+            raise ValueError("查询返回了超出用户或账户筛选范围的记录，已停止写入")
+        output.append((line,r))
+    return output
+
+def collect(month,account,actor,expect):
+    lo,hi = window(month)
+    personal = actor!="trainee"
+    cmd=["/usr/bin/sacct","-X","-D","--local","-n","-P","-S",lo.strftime(FMT),"-E",hi.strftime(FMT),
+         "--format="+",".join(FIELDS)]
+    cmd += ["-u",actor] if personal else ["-a"]
+    if account:
+        cmd += ["-A",account]
+    env=dict(PATH="/usr/bin:/bin",TZ="UTC",LC_ALL="C.UTF-8",SLURM_TIME_FORMAT=FMT)
+    last = None
+    for attempt in range(14):
+        result=subprocess.run(cmd,env=env,text=True,encoding="utf-8",capture_output=True,timeout=25)
+        if result.returncode or "error:" in result.stderr.lower():
+            raise RuntimeError("sacct 读取失败，旧账单未改变。"+result.stderr.strip()[:550])
+        source=result.stdout
+        parsed=rows_of(source,account,actor if personal else None)
+        final={r["JobIDRaw"] for _,r in parsed if r["State"] not in ACTIVE and r["End"] not in ("","Unknown","None","N/A")}
+        missing=set(expect)-final
+        # In-flight counters can advance every second. Keep their raw values for
+        # the audit trail, but compare only stable fields until the job ends.
+        snapshot=[dict(r,ElapsedRaw="",Suspended="") if r["State"] in ACTIVE else r
+                  for _,r in parsed]
+        if not missing and snapshot==last and (source.strip() or attempt>=2):
+            return cmd,source,parsed,result.stderr.strip()
+        last=snapshot
+        if attempt<13:
+            time.sleep(1)
+    if missing:
+        raise ValueError("未等到指定作业进入本账期的可见终态。请核实账户、时区和写库延迟。作业号 "+", ".join(sorted(missing)))
+    raise ValueError("两次采集尚未一致，稍后再试；旧账单未改变")
+
+def settle(month,parsed,version,rates):
+    lo,hi=window(month)
+    sets=defaultdict(list)
+    jobs=[]; excluded=[]
+    def hold(line,r,code):
+        excluded.append(dict(zip(HELD,[line,r["Cluster"],r["Account"],r["User"],r["JobIDRaw"],
+                                       r["DBIndex"],r["State"],r["ExitCode"],code,REASON[code]])))
+    for line,r in parsed:
+        if "." in r["JobIDRaw"]:
+            hold(line,r,"STEP")
+        elif not NAMES.fullmatch(r["Cluster"]) or not re.fullmatch(r"[1-9]\d*",r["DBIndex"]):
+            hold(line,r,"IDENTITY")
+        else:
+            sets[(r["Cluster"],r["DBIndex"])].append((line,r))
+    for key,group in sets.items():
+        line,r=group[0]
+        if any(rr!=r for _,rr in group[1:]):
+            for ln,rr in group:
+                hold(ln,rr,"CONFLICT")
+            continue
+        for ln,rr in group[1:]:
+            hold(ln,rr,"DUPLICATE")
+        account=r["Account"]
+        if not NAMES.fullmatch(account) or not NAMES.fullmatch(r["User"]) or not re.fullmatch(r"\d+(?:[+_]\d+)?",r["JobIDRaw"]):
+            hold(line,r,"IDENTITY");continue
+        if r["State"]!="COMPLETED":
+            hold(line,r,"ACTIVE" if r["State"] in ACTIVE else "UNSUCCESSFUL");continue
+        if r["ExitCode"]!="0:0":
+            hold(line,r,"EXIT_CODE");continue
+        if account not in rates:
+            hold(line,r,"UNRATED");continue
+        if not re.fullmatch(r"0+(?:-0+)?(?::0+){0,2}(?:\.0+)?",r["Suspended"]):
+            hold(line,r,"SUSPENDED");continue
+        if not re.fullmatch(r"[1-9]\d{0,8}",r["AllocCPUS"]):
+            hold(line,r,"CPU");continue
+        try:
+            submit,start,end=[parse(r[k]) for k in ("Submit","Start","End")]
+            if not submit<=start<=end or int(r["ElapsedRaw"])!=int((end-start).total_seconds()):
+                raise ValueError
+        except ValueError:
+            hold(line,r,"TIME");continue
+        a,b=max(lo,start),min(hi,end)
+        if b<=a and not (start==end and lo<=start<hi):
+            hold(line,r,"OUTSIDE");continue
+        seconds=int((b-a).total_seconds())
+        cpus=int(r["AllocCPUS"]); usage=seconds*cpus;rate=rates[account]
+        jobs.append(dict(zip(JOBS,[month,key[0],account,r["User"],r["JobIDRaw"],key[1],iso(submit),
+                   iso(start),iso(end),iso(a),iso(b),cpus,seconds,usage,fixed(Decimal(usage)/3600),
+                   str(rate),fixed(usage*rate/3600),version,r["State"],r["ExitCode"]])))
+    jobs.sort(key=lambda row:(row["cluster"],row["account"],row["user"],row["start_utc"],int(row["db_index"])))
+    excluded.sort(key=lambda row:row["source_line"])
+    counts=Counter(); seconds=Counter()
+    for row in jobs:
+        key=(row["cluster"],row["account"])
+        counts[key]+=1
+        seconds[key]+=row["cpu_seconds"]
+    groups=[]
+    for key in sorted(counts):
+        usage=seconds[key];rate=rates[key[1]]
+        groups.append(dict(zip(GROUPS,[month,*key,counts[key],usage,fixed(Decimal(usage)/3600),str(rate),
+                                       fixed(usage*rate/3600,2),version])))
+    totals=dict(jobs=len(jobs),exceptions=len(excluded),cpu_seconds=sum(seconds.values()),
+                cpu_hours=fixed(Decimal(sum(seconds.values()))/3600),
+                amount_yuan=fixed(sum(Decimal(g["amount_yuan"]) for g in groups),2))
+    return dict(summary=groups,jobs=jobs,exceptions=excluded,totals=totals)
+
+
+def csv_write(path,columns,rows):
+    def safe(v):
+        if isinstance(v,str) and v.lstrip().startswith(("=","+","-","@")):
+            return "'"+v
+        return v
+    with path.open("w",encoding="utf-8-sig",newline="") as f:
+        w=csv.writer(f)
+        w.writerow(columns)
+        for row in rows:
+            w.writerow([safe(row[c]) for c in columns])
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+def render(meta,data):
+    def esc(value):
+        return html.escape(str(value),quote=True)
+    def table(cols,labels,rows,none):
+        head="".join("<th>"+esc(c)+"</th>" for c in labels)
+        lines=[]
+        for row in rows:
+            lines.append("<tr>"+"".join("<td>"+esc(row[c])+"</td>" for c in cols)+"</tr>")
+        if not lines:lines=[f'<tr><td colspan="{len(cols)}">{none}</td></tr>']
+        return '<div class="table"><table><thead><tr>'+head+'</tr></thead><tbody>'+"".join(lines)+'</tbody></table></div>'
+    t=data["totals"]
+    cards="".join(f"<div><small>{esc(label)}</small><strong>{esc(value)}</strong></div>" for label,value in
+        [("结算作业数",t["jobs"]),("分配核秒",t["cpu_seconds"]),("分配核时",t["cpu_hours"]),("未纳入行数",t["exceptions"])])
+    groups=table(["cluster","account","jobs","cpu_seconds","cpu_hours","rate_yuan_per_cpu_hour","amount_yuan"],
+      ["集群","课题组","作业","核秒","核时","元 / 核时","试算金额（元）"],data["summary"],"本次查询没有可结算记录")
+    jobs=table(["cluster","account","user","job_id","db_index","slice_start_utc","slice_end_utc","alloc_cpus","cpu_seconds","amount_yuan"],
+      ["集群","课题组","提交人","作业号","库索引","月内开始 UTC","月内结束 UTC","CPU","核秒","行金额（元）"],data["jobs"][:120],"没有已结算作业")
+    rejects=table(["source_line","cluster","account","user","job_id","state","explanation"],
+      ["源行号","集群","课题组","用户","作业号","状态","处理依据"],data["exceptions"][:80],"没有未纳入的记录")
+    links="".join(f'<a href="{name}">{title}</a>' for name,title in [
+        ("summary.csv","分组汇总"),("jobs.csv","作业明细"),("exceptions.csv","异常与排除"),
+        ("source.psv","原始记录"),("rates.json","费率快照"),("manifest.json","审计清单")])
+    return """<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>""" + esc(meta["month"]) + """ · 本地集群用量月报</title><style>
+*{box-sizing:border-box}body{background:#edf2f5;margin:0;color:#17384b;font:15px/1.7 "Segoe UI","Microsoft YaHei",sans-serif}main{max-width:1250px;margin:24px auto;padding:0 18px}header{color:white;background:#113549;border-top:5px solid #40bfa4;border-radius:12px;padding:26px 30px}h1,h2,p{margin:5px 0}h1{font-size:26px}h2{font-size:18px;margin-bottom:10px}em{font-style:normal;color:#82e6ce;letter-spacing:.8px}b{font-size:33px;color:#9aefd9;margin-right:10px}.cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-top:16px}section,.cards>div{background:white;border:1px solid #d5e2e8;border-radius:12px;padding:17px 21px}section{margin-top:16px}strong{display:block;font-size:23px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}small,section p{font-size:13px;color:#4c6472}.table{overflow:auto;margin:12px 0}table{width:100%;font-size:13px;text-align:left;border-collapse:collapse;white-space:nowrap;font-variant-numeric:tabular-nums}th,td{padding:8px 10px;border-bottom:1px solid #dce6e8}th{background:#e7f5f0;color:#136556}a{color:#096e62;display:inline-block;margin-right:22px}code{word-break:break-all}footer{margin:16px 0 28px;color:#526978;font-size:13px}@media(max-width:680px){.cards{grid-template-columns:1fr 1fr}header,section,.cards>div{padding:14px}main{padding:0 8px}h1{font-size:20px}}@media print{body{background:white}main{margin:0;padding:0}.table{overflow:visible}table{white-space:normal}th,td{padding:4px;word-break:break-all;font-size:10px}header,b,em{color:#17384b;background:white}a{display:none}tr{break-inside:avoid}}</style>""" + f"""
+<body><main><header><em>HPC-LAB　/　用量月报　·　UTC</em><h1>{esc(meta['month'])}　CPU 分配用量</h1>
+<div><b>¥ {esc(t['amount_yuan'])}</b>本月试算合计</div>
+<p>{esc(meta['scope'])}　·　费率版本 {esc(meta['version'])}　·　{esc(meta['generated_utc'])}</p></header>
+<div class="cards">{cards}</div>
+<section><h2>课题组月度汇总</h2>{groups}<p>统计区间为 {esc(meta["start_utc"])} 至 {esc(meta["end_utc"])}，含起点、不含终点。只统计本次可见且已有终态的有效用量。在途作业和迟到记录需于归档后重跑。</p></section>
+<section><h2>作业核对</h2>{jobs}<p>显示前 120 行。分配 CPU 数 × 月内执行秒数为核秒，除以 3600 再乘核时单价。行金额保留 6 位小数作核对。先按集群、课题组汇总核秒，再计算组金额并四舍五入到分。最后加总各组金额。零秒作业按零计。</p></section>
+<section><h2>未纳入记录</h2>{rejects}<p>显示前 80 行。只纳入 COMPLETED 且退出码为 0:0、无暂停、时间一致的顶层分配。按集群及数据库索引去重，冲突整组暂缓。异常、失败、暂停、缺价记录保留供复核。</p></section>
+<section><h2>源数据与复核文件</h2><p>{links}</p><p>采集行数 {meta['source_rows']}　·　原始记录 SHA-256</p><code>{esc(meta['sha256']['source.psv'])}</code><p>完整数据请查同目录文件。费率是本次静态试算版本，整月采用同一费率表。此页未发起扣费。</p></section>
+<footer>本地 Linux 实训　·　SlurmDBD 作业记录　·　仅供学习和对账</footer></main></body></html>"""
+
+def export_bill(folder,meta,data,source,tariff):
+    folder=Path(folder)
+    if folder.is_symlink():
+        raise ValueError("输出目录不能是符号链接")
+    folder.mkdir(mode=0o700,parents=True,exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".bill-",dir=folder) as temp:
+        temp=Path(temp)
+        csv_write(temp/"jobs.csv",JOBS,data["jobs"])
+        csv_write(temp/"summary.csv",GROUPS,data["summary"])
+        csv_write(temp/"exceptions.csv",HELD,data["exceptions"])
+        (temp/"source.psv").write_bytes(source.encode("utf-8"))
+        (temp/"rates.json").write_bytes(tariff)
+        meta["sha256"]={name:digest(temp/name) for name in FILES[1:-1]}
+        (temp/"bill.html").write_bytes(render(meta,data).encode("utf-8"))
+        meta["sha256"]["bill.html"]=digest(temp/"bill.html")
+        (temp/"manifest.json").write_bytes((json.dumps(meta,ensure_ascii=False,indent=2)+"\n").encode("utf-8"))
+        fd=None
+        try:
+            if os.name=="posix":
+                import fcntl
+                fd=os.open(folder,os.O_RDONLY|os.O_DIRECTORY)
+                fcntl.flock(fd,fcntl.LOCK_EX)
+            if any((folder/name).is_symlink() for name in FILES+("history",)):
+                raise ValueError("发现同名符号链接，请指定全新输出目录")
+            if any((folder/name).exists() for name in FILES):
+                prev=folder/"manifest.json"
+                if not prev.is_file() or json.loads(prev.read_bytes()).get("schema")!=SCHEMA:
+                    raise ValueError("目标包含非本工具的同名文件。请使用 --out 指定新目录")
+                stamp=utcnow().strftime("%Y%m%dT%H%M%S.%fZ")
+                hist=folder/"history"/stamp
+                hist.mkdir(parents=True,mode=0o700)
+                for name in FILES:
+                    if (folder/name).exists():
+                        shutil.copy2(folder/name,hist/name)
+            for name in FILES:
+                os.replace(temp/name,folder/name)
+        finally:
+            if fd is not None:
+                os.close(fd)
+
+def main():
+    import pwd
+    parser=argparse.ArgumentParser(description="HPC-Lab · 按 UTC 月核对 SlurmDBD 分配记录并生成试算账单")
+    parser.add_argument("month",nargs="?",default=utcnow().strftime("%Y-%m"),help="YYYY-MM，默认当前 UTC 月")
+    parser.add_argument("--account",metavar="NAME",help="限制为某个 Slurm 账户")
+    parser.add_argument("--out",type=Path,help="输出目录，自动归档旧版")
+    parser.add_argument("--expect-job",action="append",default=[],metavar="ID",help="等待指定 JobIDRaw 进入终态，可重复指定")
+    opt=parser.parse_args()
+    os.umask(0o077)
+    lo,hi=window(opt.month)
+    if opt.account and not NAMES.fullmatch(opt.account):
+        parser.error("无效 Slurm 账户名")
+    if any(not re.fullmatch(r"\d+(?:[+_]\d+)?",v) for v in opt.expect_job):
+        parser.error("请提供顶层 JobIDRaw 数字编号")
+    actor=pwd.getpwuid(os.getuid()).pw_name
+    if actor=="root":
+        raise ValueError("请切换为 trainee 或实际的学员身份，再执行试算")
+    folder=opt.out
+    if folder is None:
+        folder=Path.home()/"hpc-labs"/"bills"/opt.month
+        if opt.account:
+            folder=folder/opt.account
+    scope=("trainee 可见的本地账户" if actor=="trainee" else "本人用量 · "+actor)
+    if opt.account:
+        scope+=" · "+opt.account
+    tariff=RATE_FILE.read_bytes()
+    version,rates=rates_from(tariff)
+    cmd,source,parsed,warnings=collect(opt.month,opt.account,actor,opt.expect_job)
+    data=settle(opt.month,parsed,version,rates)
+    totals=data["totals"]
+    meta=dict(schema=SCHEMA,month=opt.month,version=version,currency="CNY",actor=actor,
+       scope=scope,account=opt.account,generated_utc=iso(utcnow()),start_utc=iso(lo),end_utc=iso(hi),
+       query=shlex.join(cmd),environment={"TZ":"UTC","SLURM_TIME_FORMAT":FMT},fields=FIELDS,
+       source_rows=len(parsed),warnings=warnings,totals=totals,summary=data["summary"],
+       exclusions=dict(Counter(x["reason"] for x in data["exceptions"])))
+    export_bill(folder,meta,data,source,tariff)
+    print(f"账期 {opt.month} UTC | {scope} | {version} | 实训试算，未扣费")
+    for g in data["summary"]:
+        print(f"{g['cluster']}/{g['account']}   {g['jobs']} 作业   {g['cpu_seconds']} 核秒   {g['cpu_hours']} 核时   ¥{g['amount_yuan']}")
+    print(f"合计 {totals['jobs']} 作业，{totals['cpu_seconds']} 核秒，¥{totals['amount_yuan']}。未纳入 {totals['exceptions']} 行。")
+    if not parsed:print("当前可见范围没有记录。请核对账期、用户权限和 SlurmDBD 入库情况。")
+    if warnings:print("采集提示："+warnings[:400],file=sys.stderr)
+    print("报告",folder/"bill.html")
+    print("核验",folder/"manifest.json")
+    return 0
+
+if __name__=="__main__":
+    try:
+        sys.exit(main())
+    except (ValueError,RuntimeError,OSError,subprocess.TimeoutExpired) as exc:
+        print("hpc-bill 失败。"+str(exc),file=sys.stderr)
+        sys.exit(2)

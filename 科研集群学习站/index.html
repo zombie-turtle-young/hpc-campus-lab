@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta http-equiv="x-dns-prefetch-control" content="off">
+<meta name="description" content="离线学习 Linux 与 Slurm、账号与计费、监控告警、科研存储和 GPU 推理。每节课提供命令、验收结果与排查办法。">
+<title>HPC-Lab · 集群运维学习站</title>
+<link rel="stylesheet" href="assets/site.css">
+<script defer src="assets/lessons.js"></script>
+<script defer src="assets/reading.js"></script>
+<script defer src="assets/catalog.js"></script>
+<script defer src="assets/app.js"></script>
+</head>
+<body id="top">
+<a class="skip" href="#lesson">跳到课程</a>
+<header class="top">
+  <div class="wrap topInner">
+    <a class="brand" href="#d01" aria-label="HPC-Lab 第一课">
+      <svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="10" fill="#086958"/><path d="M8 13l12-6 12 6-12 6zM8 20l12 6 12-6M8 27l12 6 12-6" stroke="#b6f4da" stroke-width="2" fill="none" stroke-linejoin="round" stroke-linecap="round"/></svg>
+      <strong>HPC-Lab</strong><span>集群运维学习站</span>
+    </a>
+    <nav aria-label="常用入口">
+      <a class="guide" href="实验环境/platform/guide.html" target="_blank" rel="noopener">平台手册</a>
+      <button class="light" id="start" type="button">启动说明</button>
+      <a class="primary" href="http://127.0.0.1:18746/" target="_blank" rel="noopener">管理平台 <span aria-hidden="true">↗</span></a>
+    </nav>
+  </div>
+</header>
+<main class="wrap">
+  <section class="hero" aria-label="学习概览">
+    <div class="intro">
+      <p class="kicker"><span></span> 本机实训　/　70 节命令课 <a href="reading.html">阅读索引 →</a></p>
+      <h1>高性能集群运维实训</h1>
+      <p>从第一条 Linux 命令开始，跟踪作业、排查故障，核对每个课题组的用量。</p>
+      <div class="progress"><progress id="progress" max="70" value="0" aria-label="完成进度"></progress><span id="progressText">已完成 0 / 70</span></div>
+    </div>
+    <svg class="topology" viewBox="0 0 433 175" role="img" aria-label="控制器连接 c01、c02 两个逻辑节点，均使用 NFS 共享存储，GPU 仅注册到 c01">
+      <defs>
+        <pattern id="dots" width="13" height="13" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#8bd5c4" opacity=".31"/></pattern>
+        <g id="rack"><rect x="1" y="1" width="123" height="42" rx="7" fill="#154846" stroke="#79b7aa"/><path d="M13 16h24M13 26h24" stroke="#a9d9cf" stroke-width="3" stroke-linecap="round"/><circle cx="108" cy="22" r="3.5" fill="#8bffbe"/></g>
+      </defs>
+      <path fill="url(#dots)" d="M0 0h433v175H0z"/>
+      <g fill="none" stroke="#87cfba" stroke-width="1.6"><path d="M100 86h46V40h37M146 86v46h37M307 40h32v92h-32M339 86h28"/></g>
+      <g fill="#b5ffd3"><circle cx="146" cy="86" r="4"/><circle cx="339" cy="86" r="4"/></g>
+      <rect x="7" y="63" width="99" height="46" rx="8" fill="#0c6358" stroke="#80cbaf"/>
+      <use href="#rack" x="183" y="18"/><use href="#rack" x="183" y="110"/>
+      <g stroke="#85c9b9" fill="#15524e"><path d="M367 66v40a26 7 0 0 0 52 0V66z"/><ellipse cx="393" cy="66" rx="26" ry="7"/><path d="M367 79a26 7 0 0 0 52 0M367 92a26 7 0 0 0 52 0" fill="none"/></g>
+      <g fill="#e3ffef" font-family="Consolas,monospace" font-size="14" text-anchor="middle">
+        <text x="56" y="91">control</text><text x="251" y="45">c01</text><text x="251" y="137">c02</text><text x="393" y="134">NFS</text>
+        <text x="245" y="83" fill="#b7e8cc" font-size="12">GPU × 1</text>
+      </g>
+    </svg>
+  </section>
+  <noscript>课程列表需要启用本地 JavaScript。也可打开上方「平台手册」，在已部署的电脑上双击 Shell.cmd 进入 Linux。</noscript>
+  <nav id="tracks" aria-label="课程方向"></nav>
+  <div class="study">
+    <aside id="library">
+      <div class="libraryHeader"><h2 id="listTitle">课程目录</h2><button id="fold" type="button" aria-controls="listBody" aria-expanded="true">收起目录</button></div>
+      <div id="listBody">
+        <label class="search">
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.8"/><path d="M15 15l6 6"/></svg>
+          <input id="search" type="search" autocomplete="off" aria-label="搜索全部课程" placeholder="搜索课程、命令或编号">
+        </label>
+        <div class="filter"><label><input type="checkbox" id="todo"> 只看未完成</label><span id="found" aria-live="polite"></span></div>
+        <nav id="list" aria-label="课程列表"></nav>
+      </div>
+    </aside>
+    <article id="lesson" tabindex="-1" aria-label="实训内容"></article>
+  </div>
+</main>
+<footer class="wrap"><span>HPC-Lab · 开源实训版</span><span id="saveState">学习进度仅保存在当前浏览器</span><a href="#top" id="toTop">回到顶部 ↑</a></footer>
+<dialog id="help" aria-labelledby="helpTitle">
+  <div class="dialogHead"><h2 id="helpTitle">在本机开始实训</h2><form method="dialog"><button class="light" aria-label="关闭启动说明">关闭</button></form></div>
+  <p>双击本页可以离线阅读 70 课。首次安装实验环境需要联网。请先查看仓库根目录中的 <code>README.md</code> 和 <code>docs/dependencies.md</code>。以下启动脚本都在「科研集群学习站」目录。</p>
+  <h3>基础环境 · D、A、M、S 共 60 课</h3>
+  <ol>
+    <li>在 x64 Windows 上准备 WSL 2 和 x64 Node.js 18 或更高版本。在 PowerShell 运行 <code>wsl.exe --list --verbose</code>，确认没有需要保留的同名 <code>HPC-Lab</code> 发行版。首次安装双击 <code>Install-Lab.cmd</code>，完成后双击 <code>Check.cmd</code> 自检。</li>
+    <li>双击 <code>Shell.cmd</code> 进入实验终端。执行 <code>id -un</code> 和 <code>hostname</code>，确认依次输出 <code>trainee</code> 和 <code>control</code>。把每一步完整复制到该终端，等提示符返回后核对结果。</li>
+    <li>如需同时观察队列或告警，再开一个 <code>Shell.cmd</code>。双击 <code>Grafana.cmd</code> 打开本机只读面板。用终端的 <code>lab-monitor alerts</code> 和 <code>lab-monitor history</code> 核对当前告警与恢复记录。</li>
+  </ol>
+  <h3>GPU 与 AI · G 系列 10 课及管理平台</h3>
+  <ol>
+    <li>确认 NVIDIA GPU 在 WSL 中可用。用 <code>squeue</code> 检查队列，等待作业完成，在每个实验终端执行 <code>exit</code>，再双击 <code>Install-AI.cmd</code> 安装推理服务。用 <code>AI-Accounts.cmd</code> 查看本机教学账号，按 G01 开始验证。没有兼容设备时可继续基础实训。</li>
+    <li>完成 AI 安装后，双击 <code>集群管理平台.cmd</code> 启动服务，再点页首「管理平台」进入 <code>127.0.0.1:18746</code>。</li>
+    <li>双击 <code>管理平台账号.cmd</code> 查看本机初始账号。按<a href="实验环境/platform/guide.html" target="_blank" rel="noopener">平台手册</a>分别练习管理员、负责人和成员操作。不要把口令发到聊天、作业或日志里。结束时运行 <code>关闭管理平台.cmd</code>。</li>
+  </ol>
+  <p>仅在隔离教学环境使用合成数据。先读每节课的操作范围，遇到作业提交、权限变更、故障演练或恢复操作时，确认不会影响其他人的实验。页面只复制命令，是否执行由你在终端确认。</p>
+</dialog>
+<div id="notice" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

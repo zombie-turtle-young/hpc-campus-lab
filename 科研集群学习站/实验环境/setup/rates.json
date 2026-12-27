@@ -1,0 +1,5 @@
+{
+  "version": "lab-v1",
+  "currency": "CNY",
+  "accounts": { "brain": "3.60", "signal": "7.20", "training": "0.00" }
+}

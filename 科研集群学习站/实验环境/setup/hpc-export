@@ -1,0 +1,61 @@
+#!/usr/bin/python3 -I
+import base64, csv, io, datetime as dt, hashlib, json, re, subprocess, sys, pathlib, os, stat
+
+FILES = ('bill.html','jobs.csv','exceptions.csv','manifest.json','source.psv','rates.json','summary.csv')
+
+def read_snapshot(dest):
+    import fcntl
+    blobs = {}
+    # Hold the same directory lock used by hpc-bill until all files are in memory.
+    directory = os.open(dest, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(directory, fcntl.LOCK_SH)
+        for name in FILES:
+            fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+            with os.fdopen(fd, 'rb') as stream:
+                if not stat.S_ISREG(os.fstat(fd).st_mode):
+                    raise ValueError('账单文件类型异常，已停止导出。')
+                blob = stream.read(5000001)
+            if len(blob) > 5000000:
+                raise ValueError('Use the terminal to export large files.')
+            blobs[name] = blob
+    finally:
+        os.close(directory)
+    return blobs
+
+def export_snapshot(blobs, month, account=None):
+    meta = json.loads(blobs['manifest.json'])
+    if (not isinstance(meta, dict) or meta.get('schema') != 'hpc-lab-bill-1'
+            or meta.get('month') != month or meta.get('actor') != 'trainee'
+            or 'account' not in meta or meta['account'] != account):
+        raise ValueError('账单清单的版本、账期或查询范围不一致，已停止导出。')
+    hashes = {name:hashlib.sha256(blobs[name]).hexdigest() for name in FILES if name != 'manifest.json'}
+    if hashes != meta.get('sha256'):
+        raise ValueError('账单文件与清单中的 SHA-256 不一致，请重新生成账单。')
+    jobs = list(csv.DictReader(io.StringIO(blobs['jobs.csv'].decode('utf-8-sig'))))
+    if account:
+        excluded = list(csv.DictReader(io.StringIO(blobs['exceptions.csv'].decode('utf-8-sig'))))
+        if any(r['account'] != account for r in jobs + excluded + meta['summary']):
+            raise ValueError('明细包含其他账户，已停止导出。')
+    files = {name:base64.b64encode(blobs[name]).decode('ascii') for name in FILES}
+    return dict(month=month, meta=meta, files=files, jobs=jobs)
+
+def main():
+    import pwd
+    if pwd.getpwuid(os.getuid()).pw_name!='trainee':sys.exit('trainee only')
+    month=(sys.argv[1] if len(sys.argv)>1 else '') or dt.datetime.now(dt.timezone.utc).strftime('%Y-%m')
+    if not re.fullmatch(r'20\d\d-(?:0[1-9]|1[012])',month):sys.exit('Invalid UTC month')
+    account=(sys.argv[2] if len(sys.argv)>2 else '') or None
+    if account not in (None,'brain','signal'):sys.exit('Invalid project')
+    args=['--account',account] if account else []
+    r=subprocess.run(['/usr/local/bin/hpc-bill',month]+args,capture_output=True,timeout=60)
+    if r.returncode:sys.exit(r.stderr.decode()[:320])
+    dest=pathlib.Path.home()/'hpc-labs'/'bills'/month
+    if account:dest=dest/account
+    print(json.dumps(export_snapshot(read_snapshot(dest),month,account),ensure_ascii=False))
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (ValueError, OSError, csv.Error, subprocess.TimeoutExpired) as exc:
+        sys.exit('hpc-export 失败。' + str(exc))

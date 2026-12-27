@@ -1,0 +1,18 @@
+apiVersion: 1
+datasources:
+  - name: HPC Prometheus
+    type: prometheus
+    uid: hpc-prometheus
+    orgId: 1
+    url: http://127.0.0.1:19090
+    access: proxy
+    isDefault: true
+    editable: false
+    basicAuth: false
+    jsonData:
+      httpMethod: POST
+      timeInterval: 2s
+      manageAlerts: false
+      prometheusType: Prometheus
+      cacheLevel: None
+      disableRecordingRules: true
